@@ -2,10 +2,12 @@ import React, { useState, useRef, useEffect } from "react";
 import {
   Check,
   ChevronDown,
+  EyeOff,
   CalendarDays,
   SlidersHorizontal,
   ArrowDownWideNarrow,
 } from "lucide-react";
+import { icons } from "./Artwork";
 import { themes, sorts } from "./market";
 
 export function money(value) {
@@ -277,21 +279,24 @@ export function Filters({ f, change }) {
         <div className="theme-options">
           {themes.map((theme) => {
             const hidden = hiddenThemes.includes(theme);
+            const Icon = hidden ? EyeOff : icons[theme];
             return (
-              <label key={theme}>
-                <input
-                  type="checkbox"
-                  checked={hidden}
-                  onChange={() =>
-                    change({
-                      hiddenThemes: hidden
-                        ? hiddenThemes.filter((item) => item !== theme)
-                        : [...hiddenThemes, theme],
-                    })
-                  }
-                />
-                <span>{theme}</span>
-              </label>
+              <button
+                key={theme}
+                type="button"
+                aria-pressed={hidden}
+                title={hidden ? "Show " + theme : "Hide " + theme}
+                onClick={() =>
+                  change({
+                    hiddenThemes: hidden
+                      ? hiddenThemes.filter((item) => item !== theme)
+                      : [...hiddenThemes, theme],
+                  })
+                }
+              >
+                <Icon aria-hidden="true" />
+                {theme}
+              </button>
             );
           })}
         </div>

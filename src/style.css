@@ -310,84 +310,119 @@ form button {
 .themes {
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding-bottom: 12px;
+  gap: 20px;
+  padding-bottom: 15px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 17px;
   font-size: 13px;
 }
-.theme-heading,
-.theme-options,
-.theme-options label {
-  display: flex;
-  align-items: center;
-}
 .theme-heading {
-  min-width: 155px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   font-weight: 550;
-  gap: 10px;
   white-space: nowrap;
 }
 .theme-heading button {
   font-size: 12px;
+  font-weight: 480;
   color: var(--accent);
-  padding: 6px;
+  line-height: 1.55;
 }
 .theme-options {
+  display: flex;
   flex: 1;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  column-gap: 12px;
-}
-.theme-options label {
-  cursor: pointer;
   gap: 7px;
-  min-height: 38px;
+}
+.theme-options button {
+  flex: 1 0 auto;
+  gap: 6px;
+  padding: 0 10px;
+  min-height: 36px;
+  font-size: 12.5px;
   color: var(--muted);
-  user-select: none;
+  font-weight: 480;
+  border-radius: 24px;
+  border: 1px solid #ffffff10;
+  background: linear-gradient(150deg, #ffffff09, #ffffff03);
+  transition:
+    background 0.18s,
+    border-color 0.18s,
+    color 0.18s;
 }
-.theme-options label:hover {
-  color: var(--ink);
-}
-.theme-options input {
-  cursor: pointer;
+.theme-options svg.lucide {
   width: 15px;
   height: 15px;
-  margin: 0;
-  accent-color: var(--accent);
+  stroke-width: 1.7;
 }
-.theme-options input:checked + span {
-  text-decoration: line-through;
-  color: var(--light);
+.theme-options button:hover {
+  color: var(--ink);
+  background-color: #ffffff09;
+  border-color: #ffffff24;
+}
+.theme-options button[aria-pressed="true"] {
+  background: linear-gradient(135deg, #9893ff34, #a6a4ff18);
+  box-shadow: inset 0 1px 2px #ffffff10;
+  border-color: #b3b0ff52;
+  color: #e0dfff;
+}
+.theme-options button[aria-pressed="true"] svg {
+  color: #bbbaff;
 }
 @media (max-width: 1180px) {
-  .themes {
-    display: block;
-  }
-  .theme-heading {
-    justify-content: space-between;
-    height: 28px;
-  }
   .theme-options {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
-@media (max-width: 600px) {
-  .theme-options {
-    grid-template-columns: repeat(3, 1fr);
-    column-gap: 4px;
-    font-size: 12px;
-  }
-  .theme-options label {
-    min-height: 34px;
-    gap: 5px;
-  }
+@media (max-width: 690px) {
   .themes {
-    padding-bottom: 8px;
-    margin-bottom: 12px;
+    display: block;
+    padding-bottom: 13px;
+    margin-bottom: 14px;
+  }
+  .theme-heading {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    height: 24px;
+    margin-bottom: 9px;
+  }
+  .theme-heading button {
+    padding: 5px;
+  }
+  .theme-options {
+    gap: 6px;
+  }
+  .theme-options button {
+    font-size: 12px;
+    padding: 0;
+    gap: 4px;
   }
 }
+@media (max-width: 545px) {
+  .theme-options button {
+    border-radius: 13px;
+    flex-direction: column;
+    min-height: 51px;
+    gap: 5px;
+    font-size: 11px;
+    letter-spacing: -0.2px;
+  }
+  .theme-options svg.lucide {
+    width: 17px;
+    height: 17px;
+  }
+}
+@media (max-width: 370px) {
+  .theme-options {
+    gap: 4px;
+  }
+  .theme-options button {
+    font-size: 10px;
+  }
+}
+
 .controls {
   gap: 32px;
   align-items: flex-end;
@@ -764,7 +799,7 @@ h2 a:hover {
 .price {
   min-width: 0;
   flex-shrink: 0;
-  max-width: 49%;
+  max-width: 58%;
 }
 .price b {
   font-size: 36px;
@@ -773,20 +808,65 @@ h2 a:hover {
   font-weight: 490;
   line-height: 1.1;
 }
+.quote {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .price small {
   display: block;
-  font-size: 12px;
-  margin-top: 3px;
-  color: var(--muted);
+  min-width: 0;
+  max-width: 110px;
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
+  color: var(--accent);
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 16px;
+  background: #b3adff15;
+  box-shadow: inset 0 0 0 1px #b3adff28;
+}
+.price small:is([data-side="yes"], [data-side="no"]) {
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  flex-shrink: 0;
+}
+.price small[data-side="yes"] {
+  color: #70e8c1;
+  background: #2de0ad1c;
+  box-shadow: inset 0 0 0 1px #4eeebb2b;
+}
+.price small[data-side="no"] {
+  color: #ff91a4;
+  background: #ff627d1c;
+  box-shadow: inset 0 0 0 1px #ff80962b;
 }
 .change {
+  margin-top: 4px;
   font-size: 12px;
   font-weight: 550;
   letter-spacing: -0.2px;
   white-space: nowrap;
+  gap: 2px;
+}
+.change span {
+  margin-left: 4px;
+  color: var(--light);
+  font-weight: 450;
+}
+.list .quote {
+  gap: 7px;
+}
+.list .price {
+  max-width: 70%;
+}
+.list .price small {
+  font-size: 11px;
+  line-height: 15px;
+  padding: 3px 7px;
 }
 .change svg {
   stroke-width: 2.5;
@@ -1245,6 +1325,9 @@ h2 {
     grid-template-columns: 1fr auto;
     gap: 7px 10px;
   }
+  .list .price {
+    max-width: 106px;
+  }
   .list .price b {
     font-size: 21px;
   }
@@ -1327,7 +1410,7 @@ h2 {
   .filters {
     padding: 9px;
   }
-  .list .change {
+  .list .badge {
     display: none;
   }
   footer span svg.lucide {

@@ -191,18 +191,22 @@ function Card({ market: m, star, toggle, now, updated, notify }) {
         }
       >
         <div className="price" title={m.outcome + " probability"}>
-          <b>{Number(m.probability.toFixed(1))}%</b>
-          <small title={m.outcome}>{m.outcome}</small>
+          <div className="quote">
+            <b>{Number(m.probability.toFixed(1))}%</b>
+            <small data-side={m.outcome.toLowerCase()} title={m.outcome}>
+              {m.outcome}
+            </small>
+          </div>
+          {m.delta != null && (
+            <span
+              className="change"
+              title="Change in percentage points over 24 hours"
+            >
+              {m.delta !== 0 && <Arrow size={15} strokeWidth={2.5} />}
+              {Number(Math.abs(m.delta).toFixed(1))}pp <span>24h</span>
+            </span>
+          )}
         </div>
-        {m.delta != null && (
-          <span
-            className="change"
-            title="Change in percentage points over 24 hours"
-          >
-            {m.delta !== 0 && <Arrow size={15} strokeWidth={2.5} />}
-            {Number(Math.abs(m.delta).toFixed(1))}pp
-          </span>
-        )}
         <Chart key={m.token || m.outcome} m={m} updated={updated} />
       </div>
       <footer>
@@ -292,10 +296,6 @@ function App() {
   const change = (fields) => {
     setFilters((old) => ({ ...old, ...fields }));
     setLimit(12);
-  };
-  const switchTab = (tab) => {
-    setStarred(tab);
-    change(defaults);
   };
   function toggle(m) {
     setStars((old) => {
@@ -410,11 +410,11 @@ function App() {
             Market<span>Lens</span>
           </div>
           <nav>
-            <button aria-pressed={!starred} onClick={() => switchTab(false)}>
+            <button aria-pressed={!starred} onClick={() => setStarred(false)}>
               <Compass />
               Explore
             </button>
-            <button aria-pressed={starred} onClick={() => switchTab(true)}>
+            <button aria-pressed={starred} onClick={() => setStarred(true)}>
               <Star />
               Starred{saved.length > 0 && <small>{saved.length}</small>}
             </button>
@@ -527,7 +527,7 @@ function App() {
                   <>
                     <Star size={30} />
                     Star a market in Explore to save it here.
-                    <button onClick={() => switchTab(false)}>
+                    <button onClick={() => setStarred(false)}>
                       Explore markets
                     </button>
                   </>
