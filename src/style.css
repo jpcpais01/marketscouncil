@@ -301,7 +301,6 @@ kbd {
 }
 .controls .menu > button,
 .sort > button,
-.load,
 form button {
   height: 38px;
   border: 1px solid var(--line);
@@ -311,8 +310,7 @@ form button {
   color: var(--muted);
 }
 .controls .menu > button:hover,
-.sort > button:hover,
-.load:hover {
+.sort > button:hover {
   background: var(--solid);
   color: var(--accent);
 }
@@ -973,10 +971,6 @@ footer .external:hover {
 }
 .empty button {
   color: var(--accent);
-}
-.load {
-  display: flex;
-  margin: 24px auto;
 }
 main {
   padding-bottom: 30px;

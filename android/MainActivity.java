@@ -150,6 +150,7 @@ public final class MainActivity extends Activity {
         String base;
         switch (endpoint) {
             case "events":
+            case "markets/keyset":
             case "markets":
             case "public-search":
                 base = "https://gamma-api.polymarket.com/";
@@ -164,8 +165,12 @@ public final class MainActivity extends Activity {
         conn.setReadTimeout(10000);
         conn.setInstanceFollowRedirects(false);
         conn.setRequestProperty("Accept", "application/json");
-        if (conn.getResponseCode() != 200) {
+        int status = conn.getResponseCode();
+        if (status != 200) {
             conn.disconnect();
+            if (status == 400 || status == 422)
+                return new WebResourceResponse("text/plain", "UTF-8", status, "Invalid request",
+                    Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
             return error();
         }
         return new WebResourceResponse("application/json", "UTF-8", conn.getInputStream());

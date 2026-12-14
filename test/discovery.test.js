@@ -6,7 +6,7 @@ import {
   selectMarkets,
   groupMarkets,
 } from "../src/market.js";
-import { mergeMarkets } from "../src/discovery.js";
+
 import markets from "../api/markets.js";
 
 const market = (id, question, yes, extra = {}) => ({
@@ -131,7 +131,7 @@ test("explicit side overrides the default preference and still respects the rang
   assert.equal(select(rows, { side: "Yes", min: 75 }).length, 0);
   assert.equal(select(rows, { side: "No", min: 75 }).length, 2);
 });
-test("public search pages are one-based, exclude closed results and merge by market ID", async (t) => {
+test("public search pages are one-based, exclude closed results", async (t) => {
   const mock = t.mock.method(globalThis, "fetch", async () =>
     Response.json({
       events: [event, { ...event, closed: true }],
@@ -151,7 +151,6 @@ test("public search pages are one-based, exclude closed results and merge by mar
   assert.equal(url.searchParams.get("page"), "2");
   assert.equal(res.body.items.length, 2);
   assert.equal(res.body.more, true);
-  assert.equal(mergeMarkets(rows, res.body.items).length, 2);
 });
 
 test("the packaged app routes market data and price history through its local Android adapter", async (t) => {

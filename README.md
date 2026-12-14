@@ -17,13 +17,13 @@ Open the deployed HTTPS site once while connected. Tap the download icon beside 
 
 Launch from the home screen. MarketLens requests fullscreen and keeps its controls clear of camera cutouts. Some browsers and iOS retain system indicators. Android may take time to update an existing installation’s display mode. If an older installation still uses standalone mode and supports fullscreen, tap the expand icon beside Refresh. Use the bottom bar to switch between Explore and Starred or open Filters. The sheet previews the result count. Tap **Show markets** to apply changes or close it to discard them.
 
-The production service worker stores the application shell. When local storage is available, the app also saves the first page from the latest successful feed refresh. Offline, you can reopen that page and filter or star markets. A timestamp identifies saved prices. Current prices, history, additional pages and external links require a connection. Browser and home-screen storage may be separate. Close all open windows of the app to let a waiting update take over.
+The production service worker stores the application shell. When local storage is available, the app also saves the last complete market list. Offline, you can reopen that list and filter or star markets. A timestamp identifies saved prices. Current prices, history and external links require a connection. Browser and home-screen storage may be separate. Close all open windows of the app to let a waiting update take over.
 
 ## Android APK
 
 The Android app runs the bundled React dashboard in a native WebView on Android 9 or later. Use an up-to-date Android System WebView. The app hides the system bars until you swipe from the edge. Android Back closes the filter sheet, dismisses a menu, clears a search or returns to Explore before sending the app to the background.
 
-The APK only requests Internet access. Its Android activity serves bundled files and reads the four public Polymarket endpoints over HTTPS. Links open outside the app. It has separate local stars, preferences and offline storage from the PWA. Vercel deployments update the PWA. APK updates require installing a new build with the same signing key and a higher version code.
+The APK only requests Internet access. Its Android activity serves bundled files and reads public Polymarket data over HTTPS. Links open outside the app. It has separate local stars, preferences and offline storage from the PWA. Vercel deployments update the PWA. APK updates require installing a new build with the same signing key and a higher version code.
 
 ### Build a signed APK
 
@@ -46,8 +46,9 @@ Use Node 22.12 or newer. Run `npm ci`, then `npm run dev`. Use `npm test` for th
 
 ## Data
 
-- Explore starts with 100 public Gamma events ordered by 24-hour volume. When fewer than 12 cards match, the app can automatically load up to three more batches. Use the buttons below the results to see more matches or fetch later pages. The feed refreshes every two minutes while visible until you manually page further. Refresh starts over from the first batch.
-- Explore searches loaded results immediately. From two characters onward it also sends the query to Polymarket public search via `/api/markets?q=...` when connected to the feed. Search results merge by market ID. Filters, sorting and counts apply to loaded markets. Starred searches saved markets only. A saved market outside the loaded feed can show its last stored price if closed or unavailable.
+- On startup the dashboard follows Gamma’s `/markets/keyset` cursors for both protocol versions until the last page. It includes open, active, tradable two-outcome markets with valid prices and removes duplicate market IDs. The loading screen reports the number collected. The list is assembled over time, so individual prices can change during loading.
+- Search, filters, sorting, grouping and counts run locally on the complete list. Scrolling reveals 18 cards at a time before you reach the bottom, without fetching another market page. Starred searches saved markets only. A saved market outside the active list may be closed and show its last stored price.
+- A completed snapshot less than two minutes old can be reused on startup. The visible app refreshes the entire catalog in the background after ten minutes, or on demand with Refresh. It only replaces the previous list when every page has loaded.
 - The chart and daily change follow the displayed outcome. Change is in percentage points over 24 hours. History comes from Polymarket CLOB. A simple probability bar appears if history is unavailable.
-- If Gamma is unreachable on initial load and no saved page is available, the orange Sample data indicator identifies an illustrative feed with fictional prices and charts. Its links open Polymarket searches. Refresh retries the live API. Sample stars are excluded when live data is available.
-- For a deployment check, request `/api/markets?page=0` and confirm JSON items and the green Live data indicator. If it returns 502, check upstream availability and network access to gamma-api.polymarket.com. The history endpoint needs clob.polymarket.com.
+- If the download fails and no complete snapshot is available, use Retry or choose Browse sample data to see illustrative prices and charts. Its links open Polymarket searches. Refresh retries the live API. Sample stars are excluded when live data is available.
+- For a deployment check, request `/api/markets?catalog=1` and confirm JSON items and the green Live data indicator. If it returns 502, check upstream availability and network access to gamma-api.polymarket.com. The history endpoint needs clob.polymarket.com.

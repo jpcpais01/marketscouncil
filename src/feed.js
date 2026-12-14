@@ -6,6 +6,7 @@ export async function readMarkets(
   signal,
   base = "https://gamma-api.polymarket.com/",
 ) {
+  if (query.has("catalog")) return readCatalogPage(query, signal, base);
   const page = Number(query.get("page") || 0);
   const ids = query.get("ids");
   const q = query.get("q")?.trim();
@@ -80,4 +81,37 @@ export async function readHistory(
   if (!r.ok) throw Error();
   const { history } = await r.json();
   return history.map((h) => h.p * 100).filter(Number.isFinite);
+}
+
+// A cursor tracks a position in the full market list, independent of prices,
+// filters, and the number of eligible markets on each page.
+async function readCatalogPage(query, signal, base) {
+  const cursor = query.get("cursor");
+  if (cursor && cursor.length > 4096) return null;
+  const params = new URLSearchParams({
+    closed: "false",
+    active: "true",
+    include_tag: "true",
+    limit: query.get("size") === "100" ? "100" : "500",
+  });
+  params.append("version", "v1");
+  params.append("version", "v2");
+  if (cursor) params.set("after_cursor", cursor);
+  const fetchPage = () => fetch(base + "markets/keyset?" + params, { signal });
+  let response = await fetchPage();
+  if (!cursor && [400, 422].includes(response.status)) {
+    params.set("limit", "100");
+    response = await fetchPage();
+  }
+  if (!response.ok) throw Error("Market page unavailable");
+  const { markets, next_cursor: next } = await response.json();
+  if (!Array.isArray(markets) || (next != null && typeof next !== "string"))
+    throw Error("Invalid market page");
+  const items = [];
+  for (const market of markets) {
+    if (!market || market.archived) continue;
+    const item = normalize(market.events?.[0] || {}, market);
+    if (item) items.push(item);
+  }
+  return { items, next: next || null, size: params.get("limit") };
 }

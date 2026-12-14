@@ -227,8 +227,11 @@ function matchingSide(m, f, terms) {
     if (f.direction && !(f.direction === "Up" ? delta > 0 : delta < 0))
       return false;
     if (!terms.length) return true;
-    const text = searchText(m) + " " + side.outcome.toLowerCase();
-    return terms.every((term) => text.includes(term));
+    const text = searchText(m);
+    return terms.every(
+      (term) =>
+        text.includes(term) || side.outcome.toLowerCase().includes(term),
+    );
   }
   // Sample cards and older saved Yes/No markets contain only the Yes side.
   const other =
@@ -282,10 +285,18 @@ export function selectMarkets(items, f, sort, now = Date.now()) {
   return results.sort(sorts[sort]);
 }
 
+// Source market objects are replaced on refresh. Reuse the text across
+// keystrokes and both outcomes without serializing it into saved snapshots.
+const searchIndex = new WeakMap();
 function searchText(m) {
-  return [m.title, m.eventTitle, m.option, m.category, ...(m.tags || [])]
-    .join(" ")
-    .toLowerCase();
+  let text = searchIndex.get(m);
+  if (text === undefined) {
+    text = [m.title, m.eventTitle, m.option, m.category, ...(m.tags || [])]
+      .join(" ")
+      .toLowerCase();
+    searchIndex.set(m, text);
+  }
+  return text;
 }
 export function phrases(value = "") {
   return [

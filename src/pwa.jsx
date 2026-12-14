@@ -11,9 +11,9 @@ if (
     .catch((error) => console.warn("Offline support unavailable", error));
 }
 
-// Retain a single successful first page. Never return saved odds as a live API response.
-const snapshotCache = "marketlens-snapshot-v1";
-const snapshotKey = "/api/markets?page=0";
+// Keep only a completed catalog. Never return saved odds as a live API response.
+const snapshotCache = "marketlens-catalog-v2";
+const snapshotKey = "/api/markets?catalog=complete";
 export async function saveSnapshot(items, updated) {
   try {
     const cache = await caches.open(snapshotCache);

@@ -113,9 +113,6 @@
   width: 14px;
   height: 14px;
 }
-main .search-info {
-  margin: 0 0 16px;
-}
 .event-card {
   min-width: 0;
   background:
@@ -422,4 +419,89 @@ main .search-info {
   .markets .card footer .icon {
     width: 34px;
   }
+}
+.card-sentinel {
+  height: 1px;
+}
+.startup {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  text-align: center;
+}
+.startup::before {
+  top: 50%;
+  transform: translateY(-55%);
+  mask-image: linear-gradient(
+    transparent,
+    black 96px,
+    black 150px,
+    transparent 640px
+  );
+  opacity: 0.7;
+}
+.startup-content {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: 22px;
+  color: var(--muted);
+}
+.startup-content .logo {
+  color: var(--ink);
+  font-size: 26px;
+  letter-spacing: -1.2px;
+}
+.startup-content .logo img {
+  width: 42px;
+}
+.startup-content small {
+  color: var(--light);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.startup-track {
+  width: 185px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #d7ddff20;
+  margin: 16px 0 11px;
+}
+.startup-track::after {
+  content: "";
+  display: block;
+  width: 48%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #949dff, #f3f5ff);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .startup-track::after {
+    animation: load-catalog 1.15s ease-in-out infinite alternate;
+  }
+  @keyframes load-catalog {
+    to {
+      transform: translateX(109%);
+    }
+  }
+}
+.startup-error {
+  margin-top: 20px;
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+}
+.startup-error strong {
+  color: var(--ink);
+  font-size: 16px;
+}
+.startup-error p {
+  margin: 0 0 10px;
+}
+.startup-error button {
+  color: var(--accent);
+  height: 44px;
+  padding: 0 24px;
 }

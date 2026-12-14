@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { readMarkets, readHistory } from "./feed.js";
 
 export async function historyFor(token, signal) {
@@ -12,7 +11,7 @@ export async function historyFor(token, signal) {
   return response.json();
 }
 
-export async function request(query, signal = AbortSignal.timeout(13000)) {
+export async function request(query, signal = AbortSignal.timeout(22000)) {
   if (import.meta.env.MODE === "android")
     return readMarkets(new URLSearchParams(query), signal, "/data/");
   const r = await fetch("/api/markets?" + query, {
@@ -22,66 +21,46 @@ export async function request(query, signal = AbortSignal.timeout(13000)) {
   return r.json();
 }
 
-// Local results stay usable while Gamma searches beyond the loaded event pages.
-export function useDiscovery(query, enabled, version) {
-  const term = enabled ? query.trim() : "";
-  const [results, setResults] = useState(null);
-  const [page, setPage] = useState(0);
-  useEffect(() => {
-    setPage(0);
-    setResults(null);
-  }, [term, version]);
-  useEffect(() => {
-    if (term.length < 2) return;
-    const controller = new AbortController();
-    let timeout;
-    const timer = setTimeout(
-      async () => {
-        setResults((old) => ({
-          term,
-          loading: true,
-          items: old?.term === term ? old.items : [],
-        }));
-        timeout = setTimeout(() => controller.abort(), 13000);
-        try {
-          const data = await request(
-            new URLSearchParams({ q: term, page }),
-            controller.signal,
-          );
-          if (!cancelled)
-            setResults((old) => ({
-              term,
-              items: page ? [...(old?.items || []), ...data.items] : data.items,
-              more: data.more,
-            }));
-        } catch {
-          if (!cancelled)
-            setResults((old) => ({ ...old, loading: false, failed: true }));
-        } finally {
-          clearTimeout(timeout);
-        }
-      },
-      page ? 0 : 400,
-    );
-    let cancelled = false;
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [term, page, version]);
-  if (term.length < 2) return null;
-  return {
-    ...(results?.term === term ? results : { items: [], loading: true }),
-    paginated: page > 0,
-    next: () => setPage((n) => n + 1),
-  };
+// Only publish the map after the last cursor. A transient failure never
+// replaces a complete snapshot with a prefix of the catalog.
+export async function downloadCatalog(
+  onProgress,
+  fetchPage = request,
+  delay = pause,
+) {
+  const byId = new Map();
+  const visited = new Set();
+  const query = new URLSearchParams({ catalog: "1" });
+  while (true) {
+    let page;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        page = await fetchPage(query.toString());
+        if (
+          !Array.isArray(page.items) ||
+          !(page.next === null || typeof page.next === "string")
+        )
+          throw Error("Invalid catalog response");
+        break;
+      } catch (error) {
+        if (attempt === 2 || globalThis.navigator?.onLine === false)
+          throw error;
+        onProgress(byId.size, true);
+        await delay(500 * 3 ** attempt);
+      }
+    }
+    for (const m of page.items) byId.set(m.id, m);
+    onProgress(byId.size, false);
+    if (!page.next) break;
+    if (visited.has(page.next)) throw Error("Repeated catalog cursor");
+    visited.add(page.next);
+    query.set("cursor", page.next);
+    if (page.size === "100") query.set("size", "100");
+  }
+  if (!byId.size) throw Error("No active markets returned");
+  return byId;
 }
 
-export function mergeMarkets(primary, extra) {
-  if (!extra?.length) return primary;
-  const byId = new Map(primary.map((m) => [m.id, m]));
-  for (const item of extra) if (!byId.has(item.id)) byId.set(item.id, item);
-  return [...byId.values()];
+function pause(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

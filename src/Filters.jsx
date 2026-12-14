@@ -192,12 +192,13 @@ function Themes({ f, change, items }) {
   const hiddenWords = phrases(muted);
   const availableTags = React.useMemo(() => {
     const counts = new Map();
+    const knownThemes = new Set(themes.map((t) => t.toLowerCase()));
     for (const m of items)
       for (const tag of m.tags || []) {
         if (
           tag.length > 32 ||
           tag.includes(",") ||
-          themes.some((t) => t.toLowerCase() === tag.toLowerCase()) ||
+          knownThemes.has(tag.toLowerCase()) ||
           /^(recurring|featured|hide from new|all)$/i.test(tag)
         )
           continue;

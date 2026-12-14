@@ -1,4 +1,11 @@
-import React, { useEffect, useRef, useState, useMemo, useId } from "react";
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  useMemo,
+  useDeferredValue,
+  useId,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   Compass,
@@ -21,13 +28,12 @@ import {
   ArrowDownRight,
   RotateCcw,
   SearchX,
-  LoaderCircle,
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import "./style.css";
 import "./mobile.css";
 import "./browse.css";
-import { request, useDiscovery, mergeMarkets, historyFor } from "./discovery";
+import { downloadCatalog, historyFor } from "./discovery";
 import { Install, usePhone, saveSnapshot, readSnapshot } from "./pwa";
 import { samples } from "./sample";
 import {
@@ -367,6 +373,46 @@ function Card({ market: m, star, toggle, now, updated, notify }) {
     </article>
   );
 }
+const batchSize = 18;
+const refreshInterval = 10 * 60 * 1000;
+
+function CatalogScreen({ progress, failed, retry, demo }) {
+  return (
+    <div className="app startup">
+      <div className="startup-content">
+        <div className="logo">
+          <img src="/lens.svg" alt="" />
+          Market<span>Lens</span>
+        </div>
+        {failed ? (
+          <div className="startup-error">
+            <strong>Couldn’t load all markets</strong>
+            <p>Check your connection and try again.</p>
+            <button className="glass" onClick={retry}>
+              <RefreshCw /> Retry
+            </button>
+            <button onClick={demo}>Browse sample data</button>
+          </div>
+        ) : (
+          <>
+            <div className="startup-track" aria-hidden="true" />
+            <div role="status" aria-live="polite">
+              {progress.retrying
+                ? "Reconnecting…"
+                : "Loading all active markets…"}
+            </div>
+            <small>
+              {progress.count
+                ? progress.count.toLocaleString() + " loaded"
+                : "Connecting to Polymarket"}
+            </small>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const phone = usePhone();
   const [sheet, setSheet] = useState(false);
@@ -391,12 +437,13 @@ function App() {
     [defaults, preferences, query],
   );
   const [sort, setSort] = useStored("ml.sort", "24h volume");
-  const [limit, setLimit] = useState(12);
+  const [limit, setLimit] = useState(batchSize);
+  const sentinel = useRef(null);
+  const inFlight = useRef(false);
+  const [progress, setProgress] = useState({ count: 0 });
   const [feed, setFeed] = useState({
     items: [],
     mode: "loading",
-    more: false,
-    page: 0,
   });
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -410,22 +457,15 @@ function App() {
   }
   const sample = feed.mode === "sample";
   const loading = feed.mode === "loading";
-  const offlineStars = sample && Object.values(stars).some((m) => !m.art);
-  const saved = Object.values(stars).filter(
-    (m) => !!m.art === sample || offlineStars,
+  const saved = useMemo(
+    () => Object.values(stars).filter((m) => sample || !m.art),
+    [stars, sample],
   );
-  const discovery = useDiscovery(
-    f.query,
-    !starred && !sample && !offline && !loading,
-    feed.updated,
-  );
-  const items = useMemo(
-    () => (starred ? saved : mergeMarkets(feed.items, discovery?.items)),
-    [starred, stars, feed, discovery?.items],
-  );
+  const items = starred ? saved : feed.items;
+  const deferredFilters = useDeferredValue(f);
   const shown = useMemo(
-    () => selectMarkets(items, f, sort, now),
-    [items, f, sort, now],
+    () => selectMarkets(items, deferredFilters, sort, now),
+    [items, deferredFilters, sort, now],
   );
   const groups = useMemo(() => groupMarkets(shown), [shown]);
   const hasFilters = !sameFilters({ ...f, query: "" }, unfiltered);
@@ -436,7 +476,7 @@ function App() {
     if (query !== undefined) setQuery(query);
     if (Object.keys(rest).length)
       storePreferences((old) => ({ ...old, ...rest }));
-    setLimit(12);
+    setLimit(batchSize);
   };
   function toggle(m) {
     setStars((old) => {
@@ -447,68 +487,46 @@ function App() {
     });
     notify(stars[m.id] ? "Removed from starred" : "Added to starred");
   }
-  async function load(append = false, silent = false) {
-    if (busy) return;
+  async function load(silent = false) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    const starting = loading || feed.mode === "error";
     setBusy(true);
+    if (starting) {
+      setProgress({ count: 0 });
+      setFeed({ items: [], mode: "loading" });
+    }
+    const snapshot = starting ? await readSnapshot() : null;
     try {
-      // Refresh automatically loaded pages together so narrow filters keep their matches.
-      const page = append
-        ? feed.page + 1
-        : silent && feed.autoExpanded
-          ? feed.page
-          : 0;
-      const pages = append
-        ? [page]
-        : Array.from({ length: page + 1 }, (_, i) => i);
-      const batches = await Promise.all(pages.map((n) => request("page=" + n)));
-      const items = batches.flatMap((batch) => batch.items);
-      const more = batches.at(-1).more;
-      setOffline(false);
-      const unique = new Map(
-        [...(append ? feed.items : []), ...items].map((m) => [m.id, m]),
-      );
-      const missing = Object.keys(stars).filter(
-        (id) => /^\d+$/.test(id) && !unique.has(id),
-      );
-      const fresh = new Map(unique);
-      const updated = Date.now();
-      if (!append && items.length) saveSnapshot(batches[0].items, updated);
-      setFeed({
-        items: [...unique.values()],
-        mode: "live",
-        autoExpanded: silent && page > 0,
-        updated,
-        page,
-        more,
+      if (
+        snapshot &&
+        (!navigator.onLine || Date.now() - snapshot.updated < 120000)
+      ) {
+        setFeed({ ...snapshot, mode: navigator.onLine ? "cached" : "stale" });
+        return;
+      }
+      const byId = await downloadCatalog((count, retrying) => {
+        if (starting) setProgress({ count, retrying });
       });
-      if (append && !silent) setLimit((v) => v + 12);
-      else if (!loading && !silent) notify("Markets refreshed");
-      if (!append)
-        for (let i = 0; i < missing.length; i += 40) {
-          try {
-            const batch = await request(
-              "ids=" + missing.slice(i, i + 40).join(","),
-            );
-            batch.items.forEach((m) => fresh.set(m.id, m));
-          } catch {
-            notify("Some stars show last saved prices");
-            break;
-          }
-        }
+      const items = Array.from(byId.values());
+      const updated = Date.now();
+      setNow(updated);
+      setOffline(false);
+      setFeed({ items, mode: "live", updated });
       setStars((prev) =>
         Object.fromEntries(
-          Object.entries(prev).map(([id, m]) => [id, fresh.get(id) ?? m]),
+          Object.entries(prev).map(([id, m]) => [id, byId.get(id) ?? m]),
         ),
       );
-    } catch (error) {
-      // A network failure can occur without a browser offline event.
-      setOffline(!navigator.onLine || error instanceof TypeError);
-      if (loading) {
-        const snapshot = await readSnapshot();
+      saveSnapshot(items, updated);
+      if (!starting && !silent) notify("Markets refreshed");
+    } catch {
+      setOffline(!navigator.onLine);
+      if (starting) {
         setFeed(
           snapshot
-            ? { ...snapshot, mode: "stale", more: false, page: 0 }
-            : { items: samples, mode: "sample", more: false, page: 0 },
+            ? { ...snapshot, mode: "stale" }
+            : { items: [], mode: "error" },
         );
       } else {
         if (!sample) setFeed((old) => ({ ...old, mode: "stale" }));
@@ -516,10 +534,11 @@ function App() {
           notify(
             sample
               ? "Live feed unavailable · showing samples"
-              : "Could not load markets · showing last update",
+              : "Could not refresh all markets · showing last update",
           );
       }
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -533,7 +552,7 @@ function App() {
         !["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)
       ) {
         e.preventDefault();
-        search.current.focus();
+        search.current?.focus();
       }
       if (e.key === "Escape" && e.target === search.current) {
         change({ query: "" });
@@ -546,53 +565,43 @@ function App() {
       window.removeEventListener("keydown", shortcuts);
     };
   }, []);
-  // Fill sparse filtered pages without requiring a succession of empty clicks.
+  // Render the next batch before the last visible cards reach the viewport.
+  // Re-observe after each append so tall screens fill even without a scroll.
   useEffect(() => {
-    if (
-      starred ||
-      discovery ||
-      offline ||
-      busy ||
-      feed.mode !== "live" ||
-      !feed.more ||
-      groups.length >= 12 ||
-      feed.page >= 3
-    )
-      return;
-    const timer = setTimeout(() => load(true, true), 550);
-    return () => clearTimeout(timer);
-  }, [starred, discovery, offline, busy, feed, groups.length, f]);
+    const target = sentinel.current;
+    if (!target || limit >= groups.length) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        setLimit((n) => n + batchSize);
+      },
+      { rootMargin: "0px 0px 1200px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [limit, groups.length, starred, loading]);
+
   const refresh = useRef();
-  refresh.current = (reconnect = false) => {
+  refresh.current = (force = false) => {
     if (
       navigator.onLine &&
       !document.hidden &&
-      !busy &&
-      (reconnect ||
-        ((feed.page === 0 || feed.autoExpanded) &&
-          !sample &&
-          !discovery?.paginated))
+      !inFlight.current &&
+      (force || (feed.updated && Date.now() - feed.updated >= refreshInterval))
     )
-      load(false, true);
+      load(true);
   };
   useEffect(() => {
-    const t = setInterval(
-      () => refresh.current(offline),
-      offline ? 15000 : 120000,
-    );
+    const t = setInterval(() => refresh.current(), 60000);
     function resume() {
-      if (
-        offline ||
-        feed.mode === "stale" ||
-        Date.now() - feed.updated >= 120000
-      )
-        refresh.current(offline);
+      refresh.current(offline || feed.mode === "stale");
+    }
+    function network() {
+      setOffline(!navigator.onLine);
+      if (navigator.onLine) refresh.current(true);
     }
     document.addEventListener("visibilitychange", resume);
-    function network() {
-      if (!navigator.onLine) setOffline(true);
-      else refresh.current(true);
-    }
     window.addEventListener("online", network);
     window.addEventListener("offline", network);
     return () => {
@@ -601,19 +610,20 @@ function App() {
       window.removeEventListener("online", network);
       window.removeEventListener("offline", network);
     };
-  }, [offline, feed.mode, feed.updated]);
-  const status = loading
-    ? "Connecting"
-    : sample
-      ? "Sample data"
-      : offline
-        ? "Offline"
+  }, [offline, feed.mode]);
+  const status = sample
+    ? "Sample data"
+    : offline
+      ? "Offline"
+      : busy
+        ? "Updating"
         : feed.mode === "stale"
           ? "Last saved"
-          : feed.page && !feed.autoExpanded
-            ? "Loaded"
+          : feed.mode === "cached"
+            ? "Recent data"
             : "Live data";
   function navigate(tab) {
+    if (tab !== starred) setLimit(batchSize);
     setStarred(tab);
     if (phone) window.scrollTo(0, 0);
   }
@@ -632,6 +642,15 @@ function App() {
       delete window.marketLensBack;
     };
   }, [sheet, query, starred, phone]);
+  if (loading || feed.mode === "error")
+    return (
+      <CatalogScreen
+        progress={progress}
+        failed={!loading}
+        retry={() => load()}
+        demo={() => setFeed({ items: samples, mode: "sample" })}
+      />
+    );
   const navigation = (
     <nav>
       <button aria-pressed={!starred} onClick={() => navigate(false)}>
@@ -726,11 +745,9 @@ function App() {
         )}
         <div className="toolbar">
           <strong>
-            {loading
-              ? "Loading…"
-              : shown.length.toLocaleString() +
-                " market" +
-                (shown.length === 1 ? "" : "s")}
+            {shown.length.toLocaleString() +
+              " market" +
+              (shown.length === 1 ? "" : "s")}
           </strong>
           {groups.length < shown.length && (
             <span className="card-count">
@@ -752,7 +769,7 @@ function App() {
             sort={sort}
             setSort={(v) => {
               setSort(v);
-              setLimit(12);
+              setLimit(batchSize);
             }}
           />
           <div className="views glass">
@@ -772,125 +789,78 @@ function App() {
             </button>
           </div>
         </div>
-        {discovery?.loading && (
-          <p className="search-info" role="status">
-            Searching Polymarket…
-          </p>
-        )}
-        {discovery?.failed && (
-          <p className="search-info">
-            Search unavailable · Showing loaded matches
-          </p>
-        )}
-        {loading ? (
+        {starred &&
+          saved.some((m) => !feed.items.find((i) => i.id === m.id)) && (
+            <p>
+              Markets outside the current feed show last saved prices and may be
+              closed.
+            </p>
+          )}
+        {shown.length === 0 ? (
           <div className="empty glass">
-            <LoaderCircle className="spin" />
-            Loading Polymarket…
+            {starred && !saved.length ? (
+              <>
+                <Star size={30} />
+                Star a market in Explore to save it here.
+                <button onClick={() => setStarred(false)}>
+                  Explore markets
+                </button>
+              </>
+            ) : (
+              <>
+                <SearchX size={32} />
+                {busy
+                  ? "Looking for matches…"
+                  : starred
+                    ? "No starred markets match."
+                    : "No markets match your filters."}
+                {(hasFilters || f.query) && (
+                  <button onClick={() => change(unfiltered)}>
+                    Clear all filters
+                  </button>
+                )}
+              </>
+            )}
           </div>
         ) : (
-          <>
-            {starred &&
-              saved.some((m) => !feed.items.find((i) => i.id === m.id)) && (
-                <p>
-                  Markets outside the current feed show last saved prices and
-                  may be closed.
-                </p>
-              )}
-            {shown.length === 0 ? (
-              <div className="empty glass">
-                {starred && !saved.length ? (
-                  <>
-                    <Star size={30} />
-                    Star a market in Explore to save it here.
-                    <button onClick={() => setStarred(false)}>
-                      Explore markets
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <SearchX size={32} />
-                    {discovery?.loading || busy
-                      ? "Looking for matches…"
-                      : starred
-                        ? "No starred markets match."
-                        : "No matching markets found yet."}
-                    {(hasFilters || f.query) && (
-                      <button onClick={() => change(unfiltered)}>
-                        Clear all filters
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            ) : (
-              <div className={"markets" + (list ? " list" : "")}>
-                {groups.slice(0, limit).map((group) => {
-                  const m = group.rows[0];
-                  return group.rows.length > 1 ? (
-                    <EventCard
-                      key={group.key}
-                      group={group}
-                      stars={stars}
-                      toggle={toggle}
-                      now={now}
-                      updated={feed.updated}
-                      notify={notify}
-                    />
-                  ) : (
-                    <Card
-                      key={m.id}
-                      market={m}
-                      star={!!stars[m.id]}
-                      toggle={() => toggle(m)}
-                      now={now}
-                      updated={feed.updated}
-                      notify={notify}
-                    />
-                  );
-                })}
-              </div>
-            )}
-            {groups.length > limit ? (
-              <button
-                className="load glass"
-                onClick={() => setLimit(limit + 12)}
-              >
-                Show more · {groups.length - limit} remaining
-              </button>
-            ) : discovery?.more ? (
-              <button
-                className="load glass"
-                onClick={() => {
-                  discovery.next();
-                  setLimit((n) => n + 12);
-                }}
-              >
-                More search results
-              </button>
-            ) : (
-              feed.more &&
-              !starred &&
-              !offline &&
-              (!discovery || discovery.failed) && (
-                <button
-                  className="load glass"
-                  disabled={busy}
-                  onClick={() => load(true)}
-                >
-                  {busy ? "Loading…" : "Load more from Polymarket"}
-                </button>
-              )
-            )}
-            <p>
-              {sample
-                ? "Sample data only · Links search Polymarket. Refresh to retry live data."
-                : starred
-                  ? "Starred markets · Saved on this device"
-                  : items.length.toLocaleString() +
-                    " markets loaded · End dates may differ from resolution."}
-            </p>
-          </>
+          <div className={"markets" + (list ? " list" : "")}>
+            {groups.slice(0, limit).map((group) => {
+              const m = group.rows[0];
+              return group.rows.length > 1 ? (
+                <EventCard
+                  key={group.key}
+                  group={group}
+                  stars={stars}
+                  toggle={toggle}
+                  now={now}
+                  updated={feed.updated}
+                  notify={notify}
+                />
+              ) : (
+                <Card
+                  key={m.id}
+                  market={m}
+                  star={!!stars[m.id]}
+                  toggle={() => toggle(m)}
+                  now={now}
+                  updated={feed.updated}
+                  notify={notify}
+                />
+              );
+            })}
+          </div>
         )}
+        {groups.length > limit && (
+          <div className="card-sentinel" ref={sentinel} aria-hidden="true" />
+        )}
+        <p>
+          {sample
+            ? "Sample data only · Links search Polymarket. Refresh to retry live data."
+            : starred
+              ? "Starred markets · Saved on this device"
+              : items.length.toLocaleString() +
+                " markets loaded · End dates may differ from resolution."}
+        </p>
       </main>
       {phone && navigation}
       {phone && sheet && (

@@ -379,9 +379,6 @@ html:has(dialog[open]) {
     width: 18px;
     height: 18px;
   }
-  .load {
-    min-height: 46px;
-  }
   @media (display-mode: standalone), (display-mode: fullscreen) {
     html {
       overscroll-behavior-y: none;
