@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { icons } from "./Artwork";
 import { Sheet } from "./pwa";
-import { themes, sorts, defaults, selectMarkets, phrases } from "./market";
+import { themes, sorts, selectMarkets, phrases } from "./market";
 
 export function money(value) {
   return (
@@ -436,7 +436,7 @@ function invalidRange(form) {
     (form.to !== "" && +form.to < +form.from)
   );
 }
-export function FilterSheet({ filters, change, close, items, sort }) {
+export function FilterSheet({ defaults, filters, change, close, items, sort }) {
   const [draft, set] = useState(filters);
   const edit = (fields) => set((old) => ({ ...old, ...fields }));
   const custom =

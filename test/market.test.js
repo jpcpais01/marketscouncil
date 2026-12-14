@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { day, normalize, selectMarkets, defaults } from "../src/market.js";
+import { day, normalize, selectMarkets, unfiltered } from "../src/market.js";
 import markets from "../api/markets.js";
 import history from "../api/history.js";
 
@@ -56,7 +56,7 @@ test("skips inactive and malformed data instead of reporting fake prices", () =>
 test("combines inclusive ranges, theme, words, movement, volume and sorting", () => {
   const second = { ...m, probability: 70, liquidity: 12001, volume: 18001 };
   const filter = {
-    ...defaults,
+    ...unfiltered,
     min: 65,
     max: 70,
     low: "12000",
@@ -148,7 +148,7 @@ test("80–95% includes the endpoints and matches either side, once per market",
   );
   const shown = selectMarkets(
     markets,
-    { ...defaults, min: 80, max: 95 },
+    { ...unfiltered, min: 80, max: 95 },
     "Lowest probability",
   );
   assert.deepEqual(
@@ -162,7 +162,7 @@ test("80–95% includes the endpoints and matches either side, once per market",
   );
 });
 
-test("theme checks hide multiple categories independently and reset to all", () => {
+test("theme checks hide multiple categories independently and can show all", () => {
   const weather = normalize(
     { tags: [{ label: "Weather" }, { label: "Science" }] },
     { ...raw, id: 321, question: "Will it rain?" },
@@ -174,14 +174,14 @@ test("theme checks hide multiple categories independently and reset to all", () 
   assert.equal(weather.category, "Weather");
   assert.equal(science.category, "Science");
   const items = [m, weather, science];
-  const visible = (filters = defaults) =>
+  const visible = (filters = unfiltered) =>
     selectMarkets(items, filters, "24h volume");
   assert.deepEqual(visible(), items);
   assert.deepEqual(
-    visible({ ...defaults, hiddenThemes: ["Weather", "Crypto"] }),
+    visible({ ...unfiltered, hiddenThemes: ["Weather", "Crypto"] }),
     [science],
   );
-  assert.deepEqual(visible({ ...defaults, hiddenThemes: ["Crypto"] }), [
+  assert.deepEqual(visible({ ...unfiltered, hiddenThemes: ["Crypto"] }), [
     weather,
     science,
   ]);
@@ -191,7 +191,7 @@ test("theme checks hide multiple categories independently and reset to all", () 
 test("the selected side drives token, daily movement, sorting and direction", () => {
   const no = normalize(event, { ...raw, outcomePrices: [0.15, 0.85] });
   const select = (extra) =>
-    selectMarkets([no, m], { ...defaults, ...extra }, "Highest probability");
+    selectMarkets([no, m], { ...unfiltered, ...extra }, "Highest probability");
   const result = select({});
   assert.deepEqual(
     result.map((r) => [r.outcome, r.token, r.delta]),
@@ -210,7 +210,8 @@ test("the selected side drives token, daily movement, sorting and direction", ()
   assert.equal(no.token, "999");
 });
 test("named outcomes, ties, legacy stars and flipped sample charts", () => {
-  const choose = (market) => selectMarkets([market], defaults, "24h volume")[0];
+  const choose = (market) =>
+    selectMarkets([market], unfiltered, "24h volume")[0];
   const named = normalize(event, {
     ...raw,
     outcomes: ["A", "B"],

@@ -25,11 +25,12 @@ Use Node 22.12 or newer. Run `npm ci`, then `npm run dev`. Use `npm test` for th
 
 ## Browsing markets
 
-- **Hide themes** starts with all themes visible. Tap **Tweets** to hide post-count markets independently of **Culture**. **More** includes Mentions, Esports, Stocks, Elections and other categories. Categories are estimates based on titles, tags and event metadata. Each market gets one category.
+- The default preset matches **either side at 80–95%** ending in the **next 30 days**, with no liquidity limits. It hides **Sports, Crypto, Tweets and Weather**. On upgrade, the device keeps any extra themes and muted phrases previously hidden under **More** as part of its preset.
+- **Hide themes** lets you toggle individual categories. Tap **Tweets** to control post-count markets independently of **Culture**. **More** includes Mentions, Esports, Stocks, Elections and other categories. Categories are estimates based on titles, tags and event metadata. Each market gets one category.
 - **Hide words or phrases** under **More** accepts comma-separated terms. Type part of a tag for suggestions from loaded markets. Muted phrases match whole words in titles, options, categories and tags. **Show all** restores hidden themes and words. Tap any active filter above the results to remove it individually.
 - **Either side** checks both probabilities against the inclusive range. For example, 80–95% includes 85% Yes and 85% No. If both sides qualify, the higher probability wins, with Yes first on a tie. Select **Yes** or **No** to limit the results to that outcome.
 - The dashboard filters individual markets, then groups matching options from the same event. Single results with the same question ending in different “by Month Day” deadlines can also share a card. Tap an option to switch its chart, 24-hour volume, liquidity, time left, copy button and external link. Star each option separately. The listed end date can precede settlement.
-- Explore and Starred share filters, search and sorting. Filters, stars, view and sort preferences are saved in this browser for this site. Search clears on reload. **Reset filters** above the results also clears search.
+- Explore and Starred share filters, search and sorting. Filters, stars, view and sort preferences are saved in this browser for this site. Search clears on reload. **Reset filters** above the results restores the preset and clears search. With the preset active, **Clear filters** shows all loaded markets.
 
 ## Data
 

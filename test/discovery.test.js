@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   normalize,
-  defaults,
+  unfiltered,
   selectMarkets,
   groupMarkets,
 } from "../src/market.js";
@@ -32,7 +32,7 @@ const event = {
 };
 const rows = event.markets.map((m) => normalize(event, m));
 const select = (items, extra = {}) =>
-  selectMarkets(items, { ...defaults, ...extra }, "24h volume");
+  selectMarkets(items, { ...unfiltered, ...extra }, "24h volume");
 
 test("deadline options stay together, even across separate single-market events", () => {
   for (const data of [rows, rows.map((m) => ({ ...m, eventKey: m.id }))]) {

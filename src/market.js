@@ -164,7 +164,7 @@ export function normalize(event, m) {
         : ""),
   };
 }
-export const defaults = {
+export const unfiltered = {
   hiddenThemes: [],
   muted: "",
   side: "",
@@ -178,6 +178,37 @@ export const defaults = {
   vol: "",
   direction: "",
 };
+export const defaults = {
+  ...unfiltered,
+  hiddenThemes: ["Sports", "Crypto", "Tweets", "Weather"],
+  min: 80,
+  max: 95,
+  to: 30,
+};
+
+// Keep the device's previous exclusions from More as part of its reset preset.
+export function presetForDevice(previous) {
+  const extras = themes
+    .slice(9)
+    .filter((theme) => previous?.hiddenThemes?.includes(theme));
+  return {
+    ...defaults,
+    hiddenThemes: [...defaults.hiddenThemes, ...extras],
+    muted: typeof previous?.muted === "string" ? previous.muted : "",
+  };
+}
+
+export function sameFilters(a, b) {
+  return Object.keys(unfiltered).every((key) => {
+    if (key === "hiddenThemes")
+      return (
+        a.hiddenThemes.length === b.hiddenThemes.length &&
+        a.hiddenThemes.every((theme) => b.hiddenThemes.includes(theme))
+      );
+    return a[key] === b[key];
+  });
+}
+
 export const sorts = {
   "24h volume": (a, b) => b.volume - a.volume,
   Liquidity: (a, b) => b.liquidity - a.liquidity,

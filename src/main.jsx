@@ -30,7 +30,14 @@ import "./browse.css";
 import { request, useDiscovery, mergeMarkets } from "./discovery";
 import { Install, usePhone, saveSnapshot, readSnapshot } from "./pwa";
 import { samples } from "./sample";
-import { defaults, day, selectMarkets, groupMarkets } from "./market";
+import {
+  presetForDevice,
+  unfiltered,
+  sameFilters,
+  day,
+  selectMarkets,
+  groupMarkets,
+} from "./market";
 import { Filters, FilterSheet, money, Sort, ActiveFilters } from "./Filters";
 import { Artwork } from "./Artwork";
 
@@ -373,11 +380,18 @@ function App() {
   const [list, setList] = useStored("ml.list", false);
   const [stars, setStars] = useStored("ml.stars", {});
   const [starred, setStarred] = useState(false);
-  const [preferences, storePreferences] = useStored("ml.filters.v1", {});
+  const [defaults] = useState(() => {
+    try {
+      return presetForDevice(JSON.parse(localStorage.getItem("ml.filters.v1")));
+    } catch {
+      return presetForDevice();
+    }
+  });
+  const [preferences, storePreferences] = useStored("ml.filters.v2", {});
   const [query, setQuery] = useState("");
   const f = useMemo(
     () => ({ ...defaults, ...preferences, query }),
-    [preferences, query],
+    [defaults, preferences, query],
   );
   const [sort, setSort] = useStored("ml.sort", "24h volume");
   const [limit, setLimit] = useState(12);
@@ -417,12 +431,9 @@ function App() {
     [items, f, sort, now],
   );
   const groups = useMemo(() => groupMarkets(shown), [shown]);
-  const hasFilters = Object.keys(f).some(
-    (k) =>
-      k !== "query" &&
-      (k === "hiddenThemes" ? f.hiddenThemes.length > 0 : f[k] !== defaults[k]),
-  );
-  const filtered = hasFilters || Boolean(f.query);
+  const hasFilters = !sameFilters({ ...f, query: "" }, unfiltered);
+  const atDefaults = sameFilters(f, defaults);
+  const action = atDefaults ? "Clear filters" : "Reset filters";
   const change = (fields) => {
     const { query, ...rest } = fields;
     if (query !== undefined) setQuery(query);
@@ -715,16 +726,16 @@ function App() {
               {groups.length === 1 ? "card" : "cards"}
             </span>
           )}
-          {filtered && (
-            <button
-              aria-label="Reset filters"
-              className="reset"
-              onClick={() => change(defaults)}
-            >
-              <RotateCcw size={14} />
-              Reset<span> filters</span>
-            </button>
-          )}
+          <button
+            aria-label={action}
+            title={action}
+            className="reset"
+            onClick={() => change(atDefaults ? unfiltered : defaults)}
+          >
+            {atDefaults ? <X size={14} /> : <RotateCcw size={14} />}
+            {atDefaults ? "Clear" : "Reset"}
+            <span> filters</span>
+          </button>
           <Sort
             sort={sort}
             setSort={(v) => {
@@ -791,9 +802,11 @@ function App() {
                       : starred
                         ? "No starred markets match."
                         : "No matching markets found yet."}
-                    <button onClick={() => change(defaults)}>
-                      Reset filters
-                    </button>
+                    {(hasFilters || f.query) && (
+                      <button onClick={() => change(unfiltered)}>
+                        Clear all filters
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -870,6 +883,7 @@ function App() {
       {phone && navigation}
       {phone && sheet && (
         <FilterSheet
+          defaults={defaults}
           filters={f}
           change={change}
           close={() => setSheet(false)}
