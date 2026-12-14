@@ -192,7 +192,7 @@ function Card({ market: m, star, toggle, now, updated, notify }) {
       >
         <div className="price" title={m.outcome + " probability"}>
           <b>{Number(m.probability.toFixed(1))}%</b>
-          {m.outcome.toLowerCase() !== "yes" && <small>{m.outcome}</small>}
+          <small title={m.outcome}>{m.outcome}</small>
         </div>
         {m.delta != null && (
           <span
@@ -203,7 +203,7 @@ function Card({ market: m, star, toggle, now, updated, notify }) {
             {Number(Math.abs(m.delta).toFixed(1))}pp
           </span>
         )}
-        <Chart m={m} updated={updated} />
+        <Chart key={m.token || m.outcome} m={m} updated={updated} />
       </div>
       <footer>
         <span title={"24h volume: $" + m.volume.toLocaleString()}>
@@ -286,7 +286,9 @@ function App() {
     () => selectMarkets(starred ? saved : feed.items, f, sort, now),
     [starred, stars, feed, f, sort, now],
   );
-  const filtered = Object.keys(f).some((k) => f[k] !== defaults[k]);
+  const filtered = Object.keys(f).some((k) =>
+    k === "hiddenThemes" ? f.hiddenThemes.length > 0 : f[k] !== defaults[k],
+  );
   const change = (fields) => {
     setFilters((old) => ({ ...old, ...fields }));
     setLimit(12);
@@ -299,7 +301,7 @@ function App() {
     setStars((old) => {
       const next = { ...old };
       if (next[m.id]) delete next[m.id];
-      else next[m.id] = m;
+      else next[m.id] = feed.items.find((item) => item.id === m.id) ?? m;
       return next;
     });
     notify(stars[m.id] ? "Removed from starred" : "Added to starred");

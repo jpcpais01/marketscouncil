@@ -157,7 +157,7 @@ const rows = [
   ],
   [
     "earth",
-    "Science",
+    "Weather",
     "Will 2026 be the hottest year on record?",
     59,
     -1.4,

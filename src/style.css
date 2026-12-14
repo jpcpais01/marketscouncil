@@ -146,7 +146,6 @@ nav,
 .views,
 .status,
 .search,
-.themes,
 .controls,
 .cardTop,
 .prediction,
@@ -189,8 +188,6 @@ nav button {
   color: var(--muted);
 }
 nav button[aria-pressed="true"],
-.themes button[aria-pressed="true"]:not(.choice),
-.themes .selected > button:not(.choice),
 form .primary {
   background: linear-gradient(160deg, #ffffff30, #ffffff11);
   color: white;
@@ -292,14 +289,6 @@ kbd {
   padding: 15px 24px 20px;
   background-color: #10111675;
 }
-.themes {
-  gap: 5px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 14px;
-  margin-bottom: 17px;
-}
-.themes button:not(.choice),
 .controls .menu > button,
 .sort > button,
 .load,
@@ -311,13 +300,6 @@ form button {
   font-size: 13px;
   color: var(--muted);
 }
-.themes button:not(.choice) {
-  border-radius: 30px;
-  border: 0;
-  background: transparent;
-  font-weight: 500;
-}
-.themes button:not(.choice):hover,
 .controls .menu > button:hover,
 .sort > button:hover,
 .load:hover {
@@ -325,6 +307,87 @@ form button {
   color: var(--accent);
 }
 
+.themes {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 17px;
+  font-size: 13px;
+}
+.theme-heading,
+.theme-options,
+.theme-options label {
+  display: flex;
+  align-items: center;
+}
+.theme-heading {
+  min-width: 155px;
+  font-weight: 550;
+  gap: 10px;
+  white-space: nowrap;
+}
+.theme-heading button {
+  font-size: 12px;
+  color: var(--accent);
+  padding: 6px;
+}
+.theme-options {
+  flex: 1;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+.theme-options label {
+  cursor: pointer;
+  gap: 7px;
+  min-height: 38px;
+  color: var(--muted);
+  user-select: none;
+}
+.theme-options label:hover {
+  color: var(--ink);
+}
+.theme-options input {
+  cursor: pointer;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.theme-options input:checked + span {
+  text-decoration: line-through;
+  color: var(--light);
+}
+@media (max-width: 1180px) {
+  .themes {
+    display: block;
+  }
+  .theme-heading {
+    justify-content: space-between;
+    height: 28px;
+  }
+  .theme-options {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .theme-options {
+    grid-template-columns: repeat(3, 1fr);
+    column-gap: 4px;
+    font-size: 12px;
+  }
+  .theme-options label {
+    min-height: 34px;
+    gap: 5px;
+  }
+  .themes {
+    padding-bottom: 8px;
+    margin-bottom: 12px;
+  }
+}
 .controls {
   gap: 32px;
   align-items: flex-end;
@@ -712,6 +775,8 @@ h2 a:hover {
 }
 .price small {
   display: block;
+  font-size: 12px;
+  margin-top: 3px;
   color: var(--muted);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -887,13 +952,6 @@ h2 {
   }
 }
 @media (max-width: 1110px) {
-  .themes {
-    gap: 7px;
-  }
-  .themes button:not(.choice) {
-    padding: 0 12px;
-    gap: 6px;
-  }
   .filters {
     padding: 18px;
   }
@@ -971,13 +1029,6 @@ h2 {
   }
   nav button {
     padding: 0 12px;
-  }
-  .themes {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-  }
-  .themes .menu > button {
-    width: 100%;
   }
   .controls {
     display: grid;
@@ -1062,10 +1113,6 @@ h2 {
     gap: 12px;
     padding: 12px;
   }
-  .themes button:not(.choice) {
-    font-size: 12px;
-    padding: 0 6px;
-  }
   .toolbar {
     gap: 7px;
     margin: 18px 0 13px;
@@ -1105,25 +1152,6 @@ h2 {
   .filters {
     padding: 14px;
     border-radius: 18px;
-  }
-  .themes {
-    margin: 0 0 14px;
-    padding-bottom: 13px;
-    gap: 6px;
-  }
-  .themes button:not(.choice) {
-    font-size: 11.5px;
-    gap: 4px;
-    padding: 0 3px;
-    height: 33px;
-    letter-spacing: -0.25px;
-  }
-  .themes button:not(.choice) svg.lucide {
-    width: 14px;
-    height: 14px;
-  }
-  .themes button:not(.choice) .lucide-chevron-down {
-    display: none;
   }
   .controls {
     gap: 9px 18px;
@@ -1243,14 +1271,10 @@ h2 {
   }
 }
 @media (max-width: 405px) {
-  .themes button:not(.choice) svg.lucide {
-    display: none;
-  }
   .filters {
     padding: 12px;
   }
-  .range span,
-  .themes button:not(.choice) {
+  .range span {
     font-size: 11px;
   }
   .toolbar {

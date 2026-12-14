@@ -4,6 +4,7 @@ import {
   Landmark,
   Globe2,
   Atom,
+  CloudSun,
   Trophy,
   Bitcoin,
   Cpu,
@@ -18,6 +19,7 @@ import {
 export const icons = {
   Politics: Landmark,
   World: Globe2,
+  Weather: CloudSun,
   Science: Atom,
   Sports: Trophy,
   Crypto: Bitcoin,

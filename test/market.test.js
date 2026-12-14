@@ -63,7 +63,7 @@ test("combines inclusive ranges, theme, words, movement, volume and sorting", ()
     high: "12001",
     from: 1,
     to: 2,
-    theme: "Crypto",
+    hiddenThemes: ["Politics"],
     query: "BIT rise",
     vol: 18000,
     direction: "Up",
@@ -83,7 +83,7 @@ test("combines inclusive ranges, theme, words, movement, volume and sorting", ()
   for (const field of [
     { from: 3 },
     { to: 1 },
-    { theme: "Politics" },
+    { hiddenThemes: ["Crypto"] },
     { direction: "Down" },
     { query: "ETH" },
   ])
@@ -135,4 +135,102 @@ test("history adapter converts prices to percentages and rejects invalid request
     assert.equal(rejected.statusCode, 400);
   }
   assert.equal(mock.mock.callCount(), 1);
+});
+
+test("80–95% includes the endpoints and matches either side, once per market", () => {
+  const markets = [15, 79, 80, 85, 95, 96].map((yes) =>
+    normalize(event, {
+      ...raw,
+      id: yes,
+      outcomes: ["No", "Yes"],
+      outcomePrices: [(100 - yes) / 100, yes / 100],
+    }),
+  );
+  const shown = selectMarkets(
+    markets,
+    { ...defaults, min: 80, max: 95 },
+    "Lowest probability",
+  );
+  assert.deepEqual(
+    shown.map((m) => [m.outcome, m.probability]),
+    [
+      ["Yes", 80],
+      ["No", 85],
+      ["Yes", 85],
+      ["Yes", 95],
+    ],
+  );
+});
+
+test("theme checks hide multiple categories independently and reset to all", () => {
+  const weather = normalize(
+    { tags: [{ label: "Weather" }, { label: "Science" }] },
+    { ...raw, id: 321, question: "Will it rain?" },
+  );
+  const science = normalize(
+    { tags: [{ label: "Science" }] },
+    { ...raw, id: 322, question: "Will humans return to the Moon?" },
+  );
+  assert.equal(weather.category, "Weather");
+  assert.equal(science.category, "Science");
+  const items = [m, weather, science];
+  const visible = (filters = defaults) =>
+    selectMarkets(items, filters, "24h volume");
+  assert.deepEqual(visible(), items);
+  assert.deepEqual(
+    visible({ ...defaults, hiddenThemes: ["Weather", "Crypto"] }),
+    [science],
+  );
+  assert.deepEqual(visible({ ...defaults, hiddenThemes: ["Crypto"] }), [
+    weather,
+    science,
+  ]);
+  assert.deepEqual(visible(), items);
+});
+
+test("the selected side drives token, daily movement, sorting and direction", () => {
+  const no = normalize(event, { ...raw, outcomePrices: [0.15, 0.85] });
+  const select = (extra) =>
+    selectMarkets([no, m], { ...defaults, ...extra }, "Highest probability");
+  const result = select({});
+  assert.deepEqual(
+    result.map((r) => [r.outcome, r.token, r.delta]),
+    [
+      ["No", "998", -3],
+      ["Yes", "999", 3],
+    ],
+  );
+  assert.deepEqual(select({ min: 80, max: 95, direction: "Up" }), []);
+  assert.equal(
+    select({ min: 80, max: 95, direction: "Down" })[0].outcome,
+    "No",
+  );
+  assert.deepEqual(select({ min: 10, max: 20 }), [no]);
+  assert.equal(no.outcome, "Yes");
+  assert.equal(no.token, "999");
+});
+test("named outcomes, ties, legacy stars and flipped sample charts", () => {
+  const choose = (market) => selectMarkets([market], defaults, "24h volume")[0];
+  const named = normalize(event, {
+    ...raw,
+    outcomes: ["A", "B"],
+    outcomePrices: [0.07, 0.93],
+  });
+  assert.equal(choose(named).outcome, "B");
+  assert.equal(
+    choose(normalize(event, { ...raw, outcomePrices: [0.5, 0.5] })).outcome,
+    "Yes",
+  );
+  const old = choose({
+    ...m,
+    other: undefined,
+    probability: 15,
+    delta: null,
+    chart: [20, 15],
+  });
+  assert.equal(old.outcome, "No");
+  assert.equal(old.probability, 85);
+  assert.equal(old.delta, null);
+  assert.equal(old.token, undefined);
+  assert.deepEqual(old.chart, [80, 85]);
 });

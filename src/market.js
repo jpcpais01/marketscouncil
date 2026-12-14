@@ -7,10 +7,15 @@ export const themes = [
   "Tech",
   "Culture",
   "World",
+  "Weather",
   "Science",
   "Other",
 ];
 const groups = [
+  [
+    "Weather",
+    /\b(weather|temperatures?|rainfall|snowfall|hurricanes?|tornadoes|tornado|typhoons?|precipitation|hottest|coldest|heatwave)\b/i,
+  ],
   ["Crypto", /crypto|bitcoin|ethereum|solana|blockchain|altcoin|\bbtc\b/i],
   [
     "Sports",
@@ -24,7 +29,7 @@ const groups = [
     "Economy",
     /econom|finance|fed rate|interest rate|stocks|inflation|gdp|recession|commodities|s&p/i,
   ],
-  ["Science", /science|weather|climate|space|health|temperature/i],
+  ["Science", /science|climate|space|health/i],
   ["Culture", /culture|entertainment|movies|music|oscars|celebr/i],
   [
     "World",
@@ -63,11 +68,16 @@ export function normalize(event, m) {
     outcomes.findIndex((o) => /^yes$/i.test(o)),
     0,
   );
-  const value = array(m.outcomePrices)[index];
+  const prices = array(m.outcomePrices);
+  const tokens = array(m.clobTokenIds);
+  const value = prices[index];
+  const otherIndex = 1 - index;
   const slug = event.slug || m.slug;
   if (
     !m.id ||
-    typeof outcomes[index] !== "string" ||
+    outcomes.some(
+      (outcome) => typeof outcome !== "string" || !outcome.trim(),
+    ) ||
     !slug ||
     !m.question ||
     outcomes.length !== 2 ||
@@ -92,7 +102,17 @@ export function normalize(event, m) {
     volume: Number(m.volume24hr) || 0,
     end: Date.parse(m.endDate || event.endDate) || null,
     image: m.icon || m.image || event.icon || event.image,
-    token: array(m.clobTokenIds)[index],
+    token: tokens[index],
+    other: {
+      outcome: outcomes[otherIndex],
+      probability:
+        prices[otherIndex] != null &&
+        prices[otherIndex] >= 0 &&
+        prices[otherIndex] <= 1
+          ? Number(prices[otherIndex]) * 100
+          : 100 - Number(value) * 100,
+      token: tokens[otherIndex],
+    },
     url:
       "https://polymarket.com/event/" +
       encodeURIComponent(slug) +
@@ -104,7 +124,7 @@ export function normalize(event, m) {
   };
 }
 export const defaults = {
-  theme: "All markets",
+  hiddenThemes: [],
   query: "",
   min: 0,
   max: 100,
@@ -123,30 +143,57 @@ export const sorts = {
   "Lowest probability": (a, b) => a.probability - b.probability,
   "Biggest move": (a, b) => Math.abs(b.delta) - Math.abs(a.delta),
 };
+// Keep one card per market. Prefer the larger probability if both sides qualify.
+function matchingSide(m, f, terms) {
+  function matches(side, delta) {
+    const prob = Math.round(side.probability * 1000) / 1000;
+    if (prob < f.min || prob > f.max) return false;
+    if (f.direction && !(f.direction === "Up" ? delta > 0 : delta < 0))
+      return false;
+    const text = [m.title, m.category, side.outcome].join(" ").toLowerCase();
+    return terms.every((term) => text.includes(term));
+  }
+  // Sample cards and older saved Yes/No markets contain only the Yes side.
+  const other =
+    m.other ??
+    (/^yes$/i.test(m.outcome)
+      ? { outcome: "No", probability: 100 - m.probability }
+      : null);
+  const primaryMatches = matches(m, m.delta);
+  if (primaryMatches && (!other || m.probability >= other.probability))
+    return m;
+  const delta = m.delta == null ? null : -m.delta;
+  if (other && matches(other, delta)) {
+    return {
+      ...m,
+      outcome: other.outcome,
+      probability: other.probability,
+      token: other.token,
+      delta,
+      chart: m.chart?.map((value) => 100 - value),
+    };
+  }
+  return primaryMatches ? m : null;
+}
+
 export function selectMarkets(items, f, sort, now = Date.now()) {
   const terms = f.query.toLowerCase().trim().split(/\s+/);
-  return items
-    .filter((m) => {
+  const results = [];
+  for (const m of items) {
+    if (f.hiddenThemes.includes(m.category)) continue;
+    if (
+      m.liquidity < Number(f.low) ||
+      (f.high && m.liquidity > Number(f.high)) ||
+      m.volume < Number(f.vol)
+    )
+      continue;
+    if (f.from || f.to) {
       const days = (m.end - now) / day;
-      const prob = Math.round(m.probability * 1000) / 1000;
-      return (
-        (f.theme === "All markets" || f.theme === m.category) &&
-        prob >= f.min &&
-        prob <= f.max &&
-        m.liquidity >= Number(f.low) &&
-        (!f.high || m.liquidity <= Number(f.high)) &&
-        m.volume >= Number(f.vol) &&
-        (!f.direction || (f.direction === "Up" ? m.delta > 0 : m.delta < 0)) &&
-        ((!f.from && !f.to) ||
-          (m.end &&
-            days >= Number(f.from) &&
-            (!f.to || days <= Number(f.to)))) &&
-        terms.every((term) =>
-          (m.title + " " + m.category + " " + m.outcome)
-            .toLowerCase()
-            .includes(term),
-        )
-      );
-    })
-    .sort(sorts[sort]);
+      if (!m.end || days < Number(f.from) || (f.to && days > Number(f.to)))
+        continue;
+    }
+    const match = matchingSide(m, f, terms);
+    if (match) results.push(match);
+  }
+  return results.sort(sorts[sort]);
 }

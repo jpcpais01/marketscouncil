@@ -2,14 +2,11 @@ import React, { useState, useRef, useEffect } from "react";
 import {
   Check,
   ChevronDown,
-  LayoutGrid,
   CalendarDays,
   SlidersHorizontal,
-  Ellipsis,
   ArrowDownWideNarrow,
 } from "lucide-react";
 import { themes, sorts } from "./market";
-import { icons } from "./Artwork";
 
 export function money(value) {
   return (
@@ -121,7 +118,7 @@ function Range({ f, change, prob = false }) {
   return (
     <div className="range">
       <div>
-        {label}
+        {prob ? "Probability · either side" : label}
         <span>{value}</span>
       </div>
       <div
@@ -261,56 +258,43 @@ function MoreFilters({ filters, change, close }) {
   );
 }
 export function Filters({ f, change }) {
-  const extra = themes.slice(6);
+  const { hiddenThemes } = f;
   const custom = f.from !== "" || !Object.values(endings).includes(f.to);
   const endLabel = custom
     ? (f.from || 0) + "–" + (f.to || "∞") + " days"
     : Object.keys(endings).find((key) => endings[key] === f.to);
   return (
     <section className="filters glass" aria-label="Market filters">
-      <div className="themes">
-        {["All markets", ...themes.slice(0, 6)].map((t) => {
-          const Icon = icons[t] || LayoutGrid;
-          return (
-            <button
-              key={t}
-              aria-pressed={t === f.theme}
-              onClick={() => change({ theme: t })}
-            >
-              <Icon />
-              {t}
+      <div className="themes" role="group" aria-labelledby="hide-themes">
+        <div className="theme-heading">
+          <span id="hide-themes">Hide themes</span>
+          {hiddenThemes.length > 0 && (
+            <button onClick={() => change({ hiddenThemes: [] })}>
+              Show all
             </button>
-          );
-        })}
-        <Menu
-          className={extra.includes(f.theme) ? "selected" : ""}
-          label={
-            <>
-              <Ellipsis />
-              {extra.includes(f.theme) ? f.theme : "More"}
-              <ChevronDown size={14} />
-            </>
-          }
-        >
-          {(close) =>
-            extra.map((t) => {
-              const Icon = icons[t];
-              return (
-                <Choice
-                  key={t}
-                  active={f.theme === t}
-                  onClick={() => {
-                    change({ theme: t });
-                    close();
-                  }}
-                >
-                  <Icon />
-                  {t}
-                </Choice>
-              );
-            })
-          }
-        </Menu>
+          )}
+        </div>
+        <div className="theme-options">
+          {themes.map((theme) => {
+            const hidden = hiddenThemes.includes(theme);
+            return (
+              <label key={theme}>
+                <input
+                  type="checkbox"
+                  checked={hidden}
+                  onChange={() =>
+                    change({
+                      hiddenThemes: hidden
+                        ? hiddenThemes.filter((item) => item !== theme)
+                        : [...hiddenThemes, theme],
+                    })
+                  }
+                />
+                <span>{theme}</span>
+              </label>
+            );
+          })}
+        </div>
       </div>
       <div className="controls">
         <Range f={f} change={change} prob />
