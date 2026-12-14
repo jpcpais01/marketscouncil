@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useMemo, useId } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Compass,
+  SlidersHorizontal,
   Star,
   RefreshCw,
   Search,
@@ -22,9 +23,11 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import "./style.css";
+import "./mobile.css";
+import { Install, usePhone, saveSnapshot, readSnapshot } from "./pwa";
 import { samples } from "./sample";
 import { defaults, day, selectMarkets } from "./market";
-import { Filters, money, Sort } from "./Filters";
+import { Filters, FilterSheet, money, Sort } from "./Filters";
 import { Artwork } from "./Artwork";
 
 function useStored(name, initial) {
@@ -258,6 +261,12 @@ async function request(query) {
   return r.json();
 }
 function App() {
+  const phone = usePhone();
+  const [sheet, setSheet] = useState(false);
+  const [offline, setOffline] = useState(!navigator.onLine);
+  useEffect(() => {
+    if (!phone) setSheet(false);
+  }, [phone]);
   const [list, setList] = useStored("ml.list", false);
   const [stars, setStars] = useStored("ml.stars", {});
   const [starred, setStarred] = useState(false);
@@ -290,9 +299,12 @@ function App() {
     () => selectMarkets(starred ? saved : feed.items, f, sort, now),
     [starred, stars, feed, f, sort, now],
   );
-  const filtered = Object.keys(f).some((k) =>
-    k === "hiddenThemes" ? f.hiddenThemes.length > 0 : f[k] !== defaults[k],
+  const hasFilters = Object.keys(f).some(
+    (k) =>
+      k !== "query" &&
+      (k === "hiddenThemes" ? f.hiddenThemes.length > 0 : f[k] !== defaults[k]),
   );
+  const filtered = hasFilters || Boolean(f.query);
   const change = (fields) => {
     setFilters((old) => ({ ...old, ...fields }));
     setLimit(12);
@@ -312,6 +324,7 @@ function App() {
     try {
       const page = append ? feed.page + 1 : 0;
       const { items, more } = await request("page=" + page);
+      setOffline(false);
       const unique = new Map(
         [...(append ? feed.items : []), ...items].map((m) => [m.id, m]),
       );
@@ -319,10 +332,12 @@ function App() {
         (id) => /^\d+$/.test(id) && !unique.has(id),
       );
       const fresh = new Map(unique);
+      const updated = Date.now();
+      if (!append && items.length) saveSnapshot(items, updated);
       setFeed({
         items: [...unique.values()],
         mode: "live",
-        updated: Date.now(),
+        updated,
         page,
         more,
       });
@@ -345,16 +360,24 @@ function App() {
           Object.entries(prev).map(([id, m]) => [id, fresh.get(id) ?? m]),
         ),
       );
-    } catch {
-      if (loading)
-        setFeed({ items: samples, mode: "sample", more: false, page: 0 });
-      else {
-        if (!sample) setFeed((old) => ({ ...old, mode: "stale" }));
-        notify(
-          sample
-            ? "Live feed unavailable · showing samples"
-            : "Could not load markets · showing last update",
+    } catch (error) {
+      // A network failure can occur without a browser offline event.
+      setOffline(!navigator.onLine || error instanceof TypeError);
+      if (loading) {
+        const snapshot = await readSnapshot();
+        setFeed(
+          snapshot
+            ? { ...snapshot, mode: "stale", more: false, page: 0 }
+            : { items: samples, mode: "sample", more: false, page: 0 },
         );
+      } else {
+        if (!sample) setFeed((old) => ({ ...old, mode: "stale" }));
+        if (!silent)
+          notify(
+            sample
+              ? "Live feed unavailable · showing samples"
+              : "Could not load markets · showing last update",
+          );
       }
     } finally {
       setBusy(false);
@@ -364,6 +387,7 @@ function App() {
     load();
     const clock = setInterval(() => setNow(Date.now()), 30000);
     function shortcuts(e) {
+      if (document.querySelector("dialog[open]")) return;
       if (
         e.key === "/" &&
         !["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)
@@ -383,23 +407,75 @@ function App() {
     };
   }, []);
   const refresh = useRef();
-  refresh.current = () => {
-    if (!document.hidden && !busy && feed.page === 0 && !sample)
+  refresh.current = (reconnect = false) => {
+    if (
+      navigator.onLine &&
+      !document.hidden &&
+      !busy &&
+      (reconnect || (feed.page === 0 && !sample))
+    )
       load(false, true);
   };
   useEffect(() => {
-    const t = setInterval(() => refresh.current(), 120000);
-    return () => clearInterval(t);
-  }, []);
+    const t = setInterval(
+      () => refresh.current(offline),
+      offline ? 15000 : 120000,
+    );
+    function resume() {
+      if (
+        offline ||
+        feed.mode === "stale" ||
+        Date.now() - feed.updated >= 120000
+      )
+        refresh.current(offline);
+    }
+    document.addEventListener("visibilitychange", resume);
+    function network() {
+      if (!navigator.onLine) setOffline(true);
+      else refresh.current(true);
+    }
+    window.addEventListener("online", network);
+    window.addEventListener("offline", network);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", network);
+      window.removeEventListener("offline", network);
+    };
+  }, [offline, feed.mode, feed.updated]);
   const status = loading
     ? "Connecting"
     : sample
       ? "Sample data"
-      : feed.mode === "stale"
-        ? "Last saved"
-        : feed.page
-          ? "Loaded"
-          : "Live data";
+      : offline
+        ? "Offline"
+        : feed.mode === "stale"
+          ? "Last saved"
+          : feed.page
+            ? "Loaded"
+            : "Live data";
+  function navigate(tab) {
+    setStarred(tab);
+    if (phone) window.scrollTo(0, 0);
+  }
+  const navigation = (
+    <nav>
+      <button aria-pressed={!starred} onClick={() => navigate(false)}>
+        <Compass />
+        Explore
+      </button>
+      <button aria-pressed={starred} onClick={() => navigate(true)}>
+        <Star />
+        Starred{saved.length > 0 && <small>{saved.length}</small>}
+      </button>
+      {phone && (
+        <button aria-haspopup="dialog" onClick={() => setSheet(true)}>
+          <SlidersHorizontal />
+          Filters{hasFilters && <i />}
+        </button>
+      )}
+    </nav>
+  );
   return (
     <div className="app">
       <header>
@@ -408,19 +484,10 @@ function App() {
             <img src="/lens.svg" alt="" />
             Market<span>Lens</span>
           </div>
-          <nav>
-            <button aria-pressed={!starred} onClick={() => setStarred(false)}>
-              <Compass />
-              Explore
-            </button>
-            <button aria-pressed={starred} onClick={() => setStarred(true)}>
-              <Star />
-              Starred{saved.length > 0 && <small>{saved.length}</small>}
-            </button>
-          </nav>
+          {!phone && navigation}
           <div className="utilities">
             <span
-              className={"status " + feed.mode}
+              className={"status " + (offline ? "offline" : feed.mode)}
               title={
                 sample
                   ? "Illustrative data only. Refresh to retry Polymarket."
@@ -431,6 +498,7 @@ function App() {
             >
               {status}
             </span>
+            <Install />
             <button
               className="icon"
               title="Refresh markets"
@@ -449,6 +517,11 @@ function App() {
           <label className="search glass">
             <Search size={20} />
             <input
+              enterKeyHint="search"
+              autoCapitalize="none"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
               ref={search}
               placeholder="Search markets..."
               aria-label="Search markets"
@@ -467,7 +540,12 @@ function App() {
             )}
           </label>
         </div>
-        <Filters f={f} change={change} />
+        {!phone && <Filters f={f} change={change} />}
+        {feed.updated && (offline || feed.mode === "stale") && (
+          <p className="snapshot">
+            Saved prices · {new Date(feed.updated).toLocaleString()}
+          </p>
+        )}
         <div className="toolbar">
           <strong>
             {loading
@@ -582,6 +660,16 @@ function App() {
           </>
         )}
       </main>
+      {phone && navigation}
+      {phone && sheet && (
+        <FilterSheet
+          filters={f}
+          change={change}
+          close={() => setSheet(false)}
+          items={starred ? saved : feed.items}
+          sort={sort}
+        />
+      )}
       {toast && (
         <div role="status" className="toast">
           {toast}

@@ -8,7 +8,8 @@ import {
   ArrowDownWideNarrow,
 } from "lucide-react";
 import { icons } from "./Artwork";
-import { themes, sorts } from "./market";
+import { Sheet } from "./pwa";
+import { themes, sorts, defaults, selectMarkets } from "./market";
 
 export function money(value) {
   return (
@@ -183,14 +184,52 @@ const endings = {
   "Next 90 days": 90,
   "Next year": 365,
 };
-function MoreFilters({ filters, change, close }) {
-  const [form, set] = useState(filters);
+function Themes({ hiddenThemes, change }) {
+  return (
+    <div className="themes" role="group" aria-labelledby="hide-themes">
+      <div className="theme-heading">
+        <span id="hide-themes">Hide themes</span>
+        {hiddenThemes.length > 0 && (
+          <button type="button" onClick={() => change({ hiddenThemes: [] })}>
+            Show all
+          </button>
+        )}
+      </div>
+      <div className="theme-options">
+        {themes.map((theme) => {
+          const hidden = hiddenThemes.includes(theme);
+          const Icon = hidden ? EyeOff : icons[theme];
+          return (
+            <button
+              key={theme}
+              type="button"
+              aria-pressed={hidden}
+              title={hidden ? "Show " + theme : "Hide " + theme}
+              onClick={() =>
+                change({
+                  hiddenThemes: hidden
+                    ? hiddenThemes.filter((item) => item !== theme)
+                    : [...hiddenThemes, theme],
+                })
+              }
+            >
+              <Icon aria-hidden="true" />
+              {theme}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+function AdvancedFields({ form, set }) {
   function field(key, label) {
     return (
       <label>
         {label}
         <input
           type="number"
+          inputMode="decimal"
           step="any"
           min="0"
           placeholder={["high", "to"].includes(key) ? "No limit" : "0"}
@@ -200,20 +239,8 @@ function MoreFilters({ filters, change, close }) {
       </label>
     );
   }
-  const invalid =
-    (form.high !== "" && +form.high < +form.low) ||
-    (form.to !== "" && +form.to < +form.from);
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!invalid) {
-          change(form);
-          close();
-        }
-      }}
-    >
-      <strong>More filters</strong>
+    <>
       <div>
         {field("low", "Min liquidity ($)")}
         {field("high", "Max liquidity ($)")}
@@ -234,6 +261,94 @@ function MoreFilters({ filters, change, close }) {
           <option>Down</option>
         </select>
       </label>
+    </>
+  );
+}
+function invalidRange(form) {
+  return (
+    (form.high !== "" && +form.high < +form.low) ||
+    (form.to !== "" && +form.to < +form.from)
+  );
+}
+export function FilterSheet({ filters, change, close, items, sort }) {
+  const [draft, set] = useState(filters);
+  const edit = (fields) => set((old) => ({ ...old, ...fields }));
+  const custom =
+    draft.from !== "" || !Object.values(endings).includes(draft.to);
+  const invalid = invalidRange(draft);
+  const count = selectMarkets(items, draft, sort).length;
+  return (
+    <Sheet title="Filters" close={close}>
+      <div className="sheet-content">
+        <Themes hiddenThemes={draft.hiddenThemes} change={edit} />
+        <Range f={draft} change={edit} prob />
+        <Range f={draft} change={edit} />
+        <label className="end-picker">
+          Time to end
+          <select
+            value={custom ? "custom" : draft.to}
+            onChange={(e) =>
+              edit({ from: "", to: Number(e.target.value) || "" })
+            }
+          >
+            {custom && (
+              <option value="custom" disabled>
+                Custom range
+              </option>
+            )}
+            {Object.entries(endings).map(([name, value]) => (
+              <option key={name} value={value}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <details>
+          <summary>
+            More filters <ChevronDown />
+          </summary>
+          <form
+            id="mobile-advanced"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!invalid) {
+                change(draft);
+                close();
+                window.scrollTo(0, 0);
+              }
+            }}
+          >
+            <AdvancedFields form={draft} set={set} />
+          </form>
+        </details>
+        {invalid && <p role="alert">Maximum must be at least the minimum.</p>}
+      </div>
+      <div className="sheet-actions">
+        <button onClick={() => set({ ...defaults, query: filters.query })}>
+          Reset
+        </button>
+        <button className="apply" form="mobile-advanced" disabled={invalid}>
+          Show {count.toLocaleString()} {count === 1 ? "market" : "markets"}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+function MoreFilters({ filters, change, close }) {
+  const [form, set] = useState(filters);
+  const invalid = invalidRange(form);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!invalid) {
+          change(form);
+          close();
+        }
+      }}
+    >
+      <strong>More filters</strong>
+      <AdvancedFields form={form} set={set} />
       {invalid && <small>Maximum must be at least the minimum.</small>}
       <div>
         <button
@@ -267,40 +382,7 @@ export function Filters({ f, change }) {
     : Object.keys(endings).find((key) => endings[key] === f.to);
   return (
     <section className="filters glass" aria-label="Market filters">
-      <div className="themes" role="group" aria-labelledby="hide-themes">
-        <div className="theme-heading">
-          <span id="hide-themes">Hide themes</span>
-          {hiddenThemes.length > 0 && (
-            <button onClick={() => change({ hiddenThemes: [] })}>
-              Show all
-            </button>
-          )}
-        </div>
-        <div className="theme-options">
-          {themes.map((theme) => {
-            const hidden = hiddenThemes.includes(theme);
-            const Icon = hidden ? EyeOff : icons[theme];
-            return (
-              <button
-                key={theme}
-                type="button"
-                aria-pressed={hidden}
-                title={hidden ? "Show " + theme : "Hide " + theme}
-                onClick={() =>
-                  change({
-                    hiddenThemes: hidden
-                      ? hiddenThemes.filter((item) => item !== theme)
-                      : [...hiddenThemes, theme],
-                  })
-                }
-              >
-                <Icon aria-hidden="true" />
-                {theme}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <Themes hiddenThemes={hiddenThemes} change={change} />
       <div className="controls">
         <Range f={f} change={change} prob />
         <Range f={f} change={change} />
