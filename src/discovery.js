@@ -1,8 +1,22 @@
 import { useEffect, useState } from "react";
+import { readMarkets, readHistory } from "./feed.js";
 
-export async function request(query, signal) {
+export async function historyFor(token, signal) {
+  if (import.meta.env.MODE === "android")
+    return readHistory(token, signal, "/data/");
+  const response = await fetch(
+    "/api/history?token=" + encodeURIComponent(token),
+    { signal },
+  );
+  if (!response.ok) throw Error();
+  return response.json();
+}
+
+export async function request(query, signal = AbortSignal.timeout(13000)) {
+  if (import.meta.env.MODE === "android")
+    return readMarkets(new URLSearchParams(query), signal, "/data/");
   const r = await fetch("/api/markets?" + query, {
-    signal: signal || AbortSignal.timeout(13000),
+    signal,
   });
   if (!r.ok) throw Error();
   return r.json();

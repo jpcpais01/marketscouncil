@@ -153,3 +153,38 @@ test("public search pages are one-based, exclude closed results and merge by mar
   assert.equal(res.body.more, true);
   assert.equal(mergeMarkets(rows, res.body.items).length, 2);
 });
+
+test("the packaged app routes market data and price history through its local Android adapter", async (t) => {
+  const { readMarkets, readHistory } = await import("../src/feed.js");
+  const calls = [];
+  const ctrl = new AbortController();
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    assert.equal(opts.signal, ctrl.signal);
+    const path = new URL(url, "https://appassets.androidplatform.net").pathname;
+    calls.push(path);
+    if (path === "/data/prices-history")
+      return Response.json({ history: [{ p: 0.78 }] });
+    if (path === "/data/public-search")
+      return Response.json({ events: [event] });
+    if (path === "/data/markets")
+      return Response.json(
+        event.markets.map((m) => ({ ...m, events: [event] })),
+      );
+    return Response.json([event]);
+  });
+  for (const q of ["page=0", "q=airspace", "ids=1,2"]) {
+    const page = await readMarkets(
+      new URLSearchParams(q),
+      ctrl.signal,
+      "/data/",
+    );
+    assert.deepEqual(page.items, rows);
+  }
+  assert.deepEqual(await readHistory("123", ctrl.signal, "/data/"), [78]);
+  assert.deepEqual(calls, [
+    "/data/events",
+    "/data/public-search",
+    "/data/markets",
+    "/data/prices-history",
+  ]);
+});

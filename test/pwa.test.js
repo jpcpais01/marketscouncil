@@ -6,11 +6,13 @@ const manifest = JSON.parse(
   readFileSync("public/manifest.webmanifest", "utf8"),
 );
 
-test("the manifest launches a standalone app at the dashboard root", () => {
-  assert.equal(manifest.display, "standalone");
+test("the manifest requests fullscreen at the dashboard root", () => {
+  assert.equal(manifest.display, "fullscreen");
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
   const html = readFileSync("index.html", "utf8");
+  assert.match(html, /viewport-fit=cover/);
+  assert.match(html, /black-translucent/);
   assert.match(html, /rel="manifest" href="\/manifest.webmanifest"/);
   assert.match(
     html,

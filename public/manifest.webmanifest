@@ -5,7 +5,7 @@
   "description": "Explore, filter and save Polymarket prediction markets.",
   "start_url": "/",
   "scope": "/",
-  "display": "standalone",
+  "display": "fullscreen",
   "background_color": "#060609",
   "theme_color": "#060609",
   "categories": ["finance", "news"],

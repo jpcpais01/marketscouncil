@@ -27,7 +27,7 @@ import "@fontsource-variable/inter";
 import "./style.css";
 import "./mobile.css";
 import "./browse.css";
-import { request, useDiscovery, mergeMarkets } from "./discovery";
+import { request, useDiscovery, mergeMarkets, historyFor } from "./discovery";
 import { Install, usePhone, saveSnapshot, readSnapshot } from "./pwa";
 import { samples } from "./sample";
 import {
@@ -83,10 +83,7 @@ function Chart({ m, updated }) {
         set(cache.points);
         return;
       }
-      fetch("/api/history?token=" + encodeURIComponent(m.token), {
-        signal: ctrl.signal,
-      })
-        .then((r) => r.json())
+      historyFor(m.token, ctrl.signal)
         .then((data) => {
           if (Array.isArray(data) && data.length > 1) {
             chartCache.set(m.token, { points: data, time: Date.now() });
@@ -190,7 +187,7 @@ function Metrics({ m, now, notify }) {
       <a
         className="icon external"
         href={m.url}
-        target="_blank"
+        target={import.meta.env.MODE === "android" ? "_self" : "_blank"}
         rel="noopener noreferrer"
         title={linkName}
         aria-label={linkName}
@@ -334,7 +331,7 @@ function Card({ market: m, star, toggle, now, updated, notify }) {
       <h2>
         <a
           href={m.url}
-          target="_blank"
+          target={import.meta.env.MODE === "android" ? "_self" : "_blank"}
           rel="noopener noreferrer"
           title={m.title}
         >
@@ -620,6 +617,21 @@ function App() {
     setStarred(tab);
     if (phone) window.scrollTo(0, 0);
   }
+  useEffect(() => {
+    if (import.meta.env.MODE !== "android") return;
+    window.marketLensBack = () => {
+      if (sheet) setSheet(false);
+      else if (document.querySelector(".menu .popover"))
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      else if (query) change({ query: "" });
+      else if (starred) navigate(false);
+      else return false;
+      return true;
+    };
+    return () => {
+      delete window.marketLensBack;
+    };
+  }, [sheet, query, starred, phone]);
   const navigation = (
     <nav>
       <button aria-pressed={!starred} onClick={() => navigate(false)}>

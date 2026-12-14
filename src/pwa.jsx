@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Download, Share, X } from "lucide-react";
+import { Download, Maximize, Share, X } from "lucide-react";
 
-if (import.meta.env.PROD && "serviceWorker" in navigator) {
+if (
+  import.meta.env.PROD &&
+  import.meta.env.MODE !== "android" &&
+  "serviceWorker" in navigator
+) {
   navigator.serviceWorker
     .register("/sw.js", { updateViaCache: "none" })
     .catch((error) => console.warn("Offline support unavailable", error));
@@ -80,8 +84,12 @@ export function Sheet({ title, children, close }) {
 export function Install() {
   const [installed, setInstalled] = useState(
     () =>
-      navigator.standalone || matchMedia("(display-mode: standalone)").matches,
+      import.meta.env.MODE === "android" ||
+      navigator.standalone ||
+      matchMedia("(display-mode: standalone), (display-mode: fullscreen)")
+        .matches,
   );
+  const [cannotExpand, setCannotExpand] = useState(false);
   const [help, setHelp] = useState(false);
   const prompt = useRef();
   useEffect(() => {
@@ -100,7 +108,30 @@ export function Install() {
       window.removeEventListener("appinstalled", complete);
     };
   }, []);
-  if (installed) return null;
+  // Older Android home-screen installs can retain their previous standalone mode.
+  if (installed) {
+    if (
+      import.meta.env.MODE === "android" ||
+      cannotExpand ||
+      !document.fullscreenEnabled ||
+      !matchMedia("(display-mode: standalone)").matches
+    )
+      return null;
+    return (
+      <button
+        className="icon expand-screen"
+        aria-label="Enter fullscreen"
+        title="Enter fullscreen"
+        onClick={() =>
+          document.documentElement
+            .requestFullscreen()
+            .catch(() => setCannotExpand(true))
+        }
+      >
+        <Maximize />
+      </button>
+    );
+  }
   async function install() {
     const event = prompt.current;
     if (event) {

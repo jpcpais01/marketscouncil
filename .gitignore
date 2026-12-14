@@ -2,3 +2,7 @@ node_modules/
 dist/
 .vercel/
 .env*
+android/out/
+*.p12
+*.jks
+*.keystore

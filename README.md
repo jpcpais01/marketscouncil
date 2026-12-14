@@ -15,9 +15,21 @@ Open the deployed HTTPS site once while connected. Tap the download icon beside 
 - **iPhone** — In Safari, tap **Share → Add to Home Screen**. Enable **Open as Web App** if offered and tap **Add**.
 - **Android** — In Chrome, use **⋮ → Add to Home screen → Install**.
 
-Launch from the home screen for standalone mode. Use the bottom bar to switch between Explore and Starred or open Filters. The sheet previews the result count. Tap **Show markets** to apply changes or close it to discard them.
+Launch from the home screen. MarketLens requests fullscreen and keeps its controls clear of camera cutouts. Some browsers and iOS retain system indicators. Android may take time to update an existing installation’s display mode. If an older installation still uses standalone mode and supports fullscreen, tap the expand icon beside Refresh. Use the bottom bar to switch between Explore and Starred or open Filters. The sheet previews the result count. Tap **Show markets** to apply changes or close it to discard them.
 
 The production service worker stores the application shell. When local storage is available, the app also saves the first page from the latest successful feed refresh. Offline, you can reopen that page and filter or star markets. A timestamp identifies saved prices. Current prices, history, additional pages and external links require a connection. Browser and home-screen storage may be separate. Close all open windows of the app to let a waiting update take over.
+
+## Android APK
+
+The Android app runs the bundled React dashboard in a native WebView on Android 9 or later. Use an up-to-date Android System WebView. The app hides the system bars until you swipe from the edge. Android Back closes the filter sheet, dismisses a menu, clears a search or returns to Explore before sending the app to the background.
+
+The APK only requests Internet access. Its Android activity serves bundled files and reads the four public Polymarket endpoints over HTTPS. Links open outside the app. It has separate local stars, preferences and offline storage from the PWA. Vercel deployments update the PWA. APK updates require installing a new build with the same signing key and a higher version code.
+
+### Build a signed APK
+
+1. Install Node, a JDK (17 or 21), Android SDK Platform 35, Build Tools 35.0.0 and `zip`. Set `ANDROID_HOME` to the SDK root and run `npm ci`.
+2. Set `LENS_KEYSTORE` to a private path outside the repo and provide `LENS_KEY_PASS` through your environment. For a first build only, create a key with `keytool -genkeypair -alias marketlens -keyalg RSA -keysize 3072 -validity 12000 -storetype PKCS12 -keystore "$LENS_KEYSTORE" -storepass:env LENS_KEY_PASS`. Back up the key and password securely.
+3. Run `android/build.sh`. The output is `android/out/MarketLens.apk`. The build verifies the signature and keeps generated files out of source control.
 
 ## Local development
 
