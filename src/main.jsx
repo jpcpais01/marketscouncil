@@ -25,7 +25,7 @@ import "./style.css";
 import { samples } from "./sample";
 import { defaults, day, selectMarkets } from "./market";
 import { Filters, money, Sort } from "./Filters";
-import { Background, Artwork } from "./Artwork";
+import { Artwork } from "./Artwork";
 
 function useStored(name, initial) {
   const [v, set] = useState(() => {
@@ -402,7 +402,6 @@ function App() {
           : "Live data";
   return (
     <div className="app">
-      <Background />
       <header>
         <div className="wrap">
           <div className="logo">

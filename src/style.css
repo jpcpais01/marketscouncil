@@ -27,23 +27,33 @@ html {
   color: var(--ink);
   font-size: 14px;
   min-height: 100vh;
-  background:
-    radial-gradient(ellipse 42% 430px at 90% 25%, #202042, transparent),
-    radial-gradient(ellipse 40% 420px at 10% 47%, #141527, transparent), #060609;
-  background-attachment: fixed;
+  background: #060609;
 }
-.backdrop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 940px;
-  z-index: -1;
+/* A thin illuminated glass rim, aligned with the space above the filters. */
+.app::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 640px;
   pointer-events: none;
-}
-.backdrop {
-  opacity: 0.68;
-  mask-image: linear-gradient(black 45%, transparent 93%);
+  z-index: -1;
+  --lens: ellipse 56% 540px at 72% 652px;
+  background:
+    radial-gradient(ellipse 29% 160px at 58% 130px, #888fff35, transparent 90%),
+    radial-gradient(
+      var(--lens),
+      transparent 72%,
+      #42498626 92%,
+      #5968bd40 98%,
+      #929eff61 99.7%,
+      #c3ccff99 99.92%,
+      #515eab66 100.12%,
+      #566ada30 102%,
+      transparent 116%
+    ),
+    radial-gradient(ellipse 50% 400px at 73% 80px, #141932, transparent),
+    radial-gradient(ellipse 38% 370px at 0% 370px, #151427, transparent);
+  mask-image: linear-gradient(black 150px, transparent 640px);
 }
 button,
 input,
@@ -1199,10 +1209,8 @@ h2 {
   }
 }
 @media (max-width: 675px) {
-  .backdrop {
-    width: 155%;
-    left: -35%;
-    height: 650px;
+  .app::before {
+    --lens: ellipse 98% 430px at max(111%, 410px) 555px;
   }
   .markets {
     grid-template-columns: 1fr;
