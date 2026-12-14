@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { icons } from "./Artwork";
 import { Sheet } from "./pwa";
+import { catalogScope, coversScope } from "./scope.js";
 import { themes, sorts, selectMarkets, phrases } from "./market";
 
 export function money(value) {
@@ -437,13 +438,24 @@ function invalidRange(form) {
     (form.to !== "" && +form.to < +form.from)
   );
 }
-export function FilterSheet({ defaults, filters, change, close, items, sort }) {
+export function FilterSheet({
+  defaults,
+  scope,
+  filters,
+  change,
+  close,
+  items,
+  sort,
+}) {
   const [draft, set] = useState(filters);
   const edit = (fields) => set((old) => ({ ...old, ...fields }));
   const custom =
     draft.from !== "" || !Object.values(endings).includes(draft.to);
   const invalid = invalidRange(draft);
-  const count = selectMarkets(items, draft, sort).length;
+  const count =
+    scope && !coversScope(scope, catalogScope(draft))
+      ? null
+      : selectMarkets(items, draft, sort).length;
   return (
     <Sheet title="Filters" close={close}>
       <div className="sheet-content">
@@ -496,7 +508,11 @@ export function FilterSheet({ defaults, filters, change, close, items, sort }) {
           Reset
         </button>
         <button className="apply" form="mobile-advanced" disabled={invalid}>
-          Show {count.toLocaleString()} {count === 1 ? "market" : "markets"}
+          {count == null
+            ? "Load matching markets"
+            : "Show " +
+              count.toLocaleString() +
+              (count === 1 ? " market" : " markets")}
         </button>
       </div>
     </Sheet>

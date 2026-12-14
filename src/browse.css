@@ -505,3 +505,9 @@
   height: 44px;
   padding: 0 24px;
 }
+.reset-range {
+  margin-top: 12px;
+  min-height: 44px;
+  padding-inline: 16px;
+  color: var(--accent);
+}

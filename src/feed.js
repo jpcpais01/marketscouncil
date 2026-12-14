@@ -94,6 +94,22 @@ async function readCatalogPage(query, signal, base) {
     include_tag: "true",
     limit: query.get("size") === "100" ? "100" : "500",
   });
+  for (const key of ["end_date_min", "end_date_max"]) {
+    if (!query.has(key)) continue;
+    const value = query.get(key);
+    if (
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) ||
+      !Number.isFinite(Date.parse(value))
+    )
+      return null;
+    params.set(key, value);
+  }
+  for (const key of ["liquidity_num_min", "liquidity_num_max"]) {
+    if (!query.has(key)) continue;
+    const value = Number(query.get(key));
+    if (!Number.isFinite(value) || value < 0) return null;
+    params.set(key, String(value));
+  }
   params.append("version", "v1");
   params.append("version", "v2");
   if (cursor) params.set("after_cursor", cursor);

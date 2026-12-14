@@ -33,6 +33,7 @@ import "@fontsource-variable/inter";
 import "./style.css";
 import "./mobile.css";
 import "./browse.css";
+import { catalogScope, coversScope } from "./scope.js";
 import { downloadCatalog, historyFor } from "./discovery";
 import { Install, usePhone, saveSnapshot, readSnapshot } from "./pwa";
 import { samples } from "./sample";
@@ -376,7 +377,7 @@ function Card({ market: m, star, toggle, now, updated, notify }) {
 const batchSize = 18;
 const refreshInterval = 10 * 60 * 1000;
 
-function CatalogScreen({ progress, failed, retry, demo }) {
+function CatalogScreen({ progress, failed, retry, demo, scope, reset }) {
   return (
     <div className="app startup">
       <div className="startup-content">
@@ -386,7 +387,7 @@ function CatalogScreen({ progress, failed, retry, demo }) {
         </div>
         {failed ? (
           <div className="startup-error">
-            <strong>Couldn’t load all markets</strong>
+            <strong>Couldn’t load markets</strong>
             <p>Check your connection and try again.</p>
             <button className="glass" onClick={retry}>
               <RefreshCw /> Retry
@@ -399,7 +400,11 @@ function CatalogScreen({ progress, failed, retry, demo }) {
             <div role="status" aria-live="polite">
               {progress.retrying
                 ? "Reconnecting…"
-                : "Loading all active markets…"}
+                : scope.to && !scope.from
+                  ? "Loading the next " +
+                    scope.to +
+                    (scope.to === 1 ? " day…" : " days…")
+                  : "Loading active markets…"}
             </div>
             <small>
               {progress.count
@@ -407,6 +412,11 @@ function CatalogScreen({ progress, failed, retry, demo }) {
                 : "Connecting to Polymarket"}
             </small>
           </>
+        )}
+        {reset && (
+          <button className="reset-range" onClick={reset}>
+            Use default filters
+          </button>
         )}
       </div>
     </div>
@@ -436,10 +446,12 @@ function App() {
     () => ({ ...defaults, ...preferences, query }),
     [defaults, preferences, query],
   );
+  const scope = useMemo(() => catalogScope(f), [f.from, f.to, f.low, f.high]);
   const [sort, setSort] = useStored("ml.sort", "24h volume");
   const [limit, setLimit] = useState(batchSize);
   const sentinel = useRef(null);
-  const inFlight = useRef(false);
+  const inFlight = useRef(null);
+  const [rangeFailed, setRangeFailed] = useState(false);
   const [progress, setProgress] = useState({ count: 0 });
   const [feed, setFeed] = useState({
     items: [],
@@ -457,15 +469,19 @@ function App() {
   }
   const sample = feed.mode === "sample";
   const loading = feed.mode === "loading";
+  const needsRange = !sample && !starred && !coversScope(feed.scope, scope);
   const saved = useMemo(
     () => Object.values(stars).filter((m) => sample || !m.art),
     [stars, sample],
   );
   const items = starred ? saved : feed.items;
   const deferredFilters = useDeferredValue(f);
+  const appliedFilters = coversScope(feed.scope, catalogScope(deferredFilters))
+    ? deferredFilters
+    : f;
   const shown = useMemo(
-    () => selectMarkets(items, deferredFilters, sort, now),
-    [items, deferredFilters, sort, now],
+    () => (needsRange ? [] : selectMarkets(items, appliedFilters, sort, now)),
+    [items, appliedFilters, sort, now, needsRange],
   );
   const groups = useMemo(() => groupMarkets(shown), [shown]);
   const hasFilters = !sameFilters({ ...f, query: "" }, unfiltered);
@@ -489,14 +505,20 @@ function App() {
   }
   async function load(silent = false) {
     if (inFlight.current) return;
-    inFlight.current = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    inFlight.current = controller;
+    setRangeFailed(false);
     const starting = loading || feed.mode === "error";
     setBusy(true);
+    setProgress({ count: 0 });
     if (starting) {
-      setProgress({ count: 0 });
       setFeed({ items: [], mode: "loading" });
     }
-    const snapshot = starting ? await readSnapshot() : null;
+    const savedFeed = starting ? await readSnapshot() : null;
+    if (signal.aborted) return;
+    const snapshot =
+      savedFeed && coversScope(savedFeed.scope, scope) ? savedFeed : null;
     try {
       if (
         snapshot &&
@@ -505,22 +527,27 @@ function App() {
         setFeed({ ...snapshot, mode: navigator.onLine ? "cached" : "stale" });
         return;
       }
-      const byId = await downloadCatalog((count, retrying) => {
-        if (starting) setProgress({ count, retrying });
-      });
+      const byId = await downloadCatalog(
+        (count, retrying) => {
+          if (!signal.aborted && needsRange) setProgress({ count, retrying });
+        },
+        { scope, signal },
+      );
+      if (signal.aborted) return;
       const items = Array.from(byId.values());
       const updated = Date.now();
       setNow(updated);
       setOffline(false);
-      setFeed({ items, mode: "live", updated });
+      setFeed({ items, mode: "live", updated, scope });
       setStars((prev) =>
         Object.fromEntries(
           Object.entries(prev).map(([id, m]) => [id, byId.get(id) ?? m]),
         ),
       );
-      saveSnapshot(items, updated);
+      saveSnapshot(items, updated, scope);
       if (!starting && !silent) notify("Markets refreshed");
     } catch {
+      if (signal.aborted) return;
       setOffline(!navigator.onLine);
       if (starting) {
         setFeed(
@@ -528,22 +555,39 @@ function App() {
             ? { ...snapshot, mode: "stale" }
             : { items: [], mode: "error" },
         );
+      } else if (needsRange) {
+        setRangeFailed(true);
       } else {
         if (!sample) setFeed((old) => ({ ...old, mode: "stale" }));
         if (!silent)
           notify(
             sample
               ? "Live feed unavailable · showing samples"
-              : "Could not refresh all markets · showing last update",
+              : "Could not refresh markets · showing last update",
           );
       }
     } finally {
-      inFlight.current = false;
-      setBusy(false);
+      if (inFlight.current === controller) {
+        inFlight.current = null;
+        setBusy(false);
+      }
     }
   }
+  // A narrower selection is covered locally. Cancel obsolete cursor walks
+  // and coalesce slider changes before requesting a wider range.
   useEffect(() => {
-    load();
+    if (inFlight.current) {
+      inFlight.current.abort();
+      inFlight.current = null;
+      setBusy(false);
+    }
+    setRangeFailed(false);
+    setProgress({ count: 0 });
+    if (!needsRange) return;
+    const id = setTimeout(() => load(true), loading ? 0 : 300);
+    return () => clearTimeout(id);
+  }, [scope, starred, sample]);
+  useEffect(() => {
     const clock = setInterval(() => setNow(Date.now()), 30000);
     function shortcuts(e) {
       if (document.querySelector("dialog[open]")) return;
@@ -561,6 +605,7 @@ function App() {
     }
     window.addEventListener("keydown", shortcuts);
     return () => {
+      inFlight.current?.abort();
       clearInterval(clock);
       window.removeEventListener("keydown", shortcuts);
     };
@@ -647,6 +692,15 @@ function App() {
       <CatalogScreen
         progress={progress}
         failed={!loading}
+        scope={scope}
+        reset={
+          coversScope(catalogScope(defaults), scope)
+            ? null
+            : () => {
+                change(defaults);
+                setFeed({ items: [], mode: "loading" });
+              }
+        }
         retry={() => load()}
         demo={() => setFeed({ items: samples, mode: "sample" })}
       />
@@ -745,9 +799,13 @@ function App() {
         )}
         <div className="toolbar">
           <strong>
-            {shown.length.toLocaleString() +
-              " market" +
-              (shown.length === 1 ? "" : "s")}
+            {needsRange
+              ? rangeFailed
+                ? "Unavailable"
+                : "Loading…"
+              : shown.length.toLocaleString() +
+                " market" +
+                (shown.length === 1 ? "" : "s")}
           </strong>
           {groups.length < shown.length && (
             <span className="card-count">
@@ -796,7 +854,41 @@ function App() {
               closed.
             </p>
           )}
-        {shown.length === 0 ? (
+        {needsRange ? (
+          <div className="empty glass" role="status">
+            {rangeFailed ? (
+              <>
+                Couldn’t load this range.
+                <button onClick={() => load(true)}>Retry</button>
+              </>
+            ) : (
+              <>
+                <div className="startup-track" aria-hidden="true" />
+                {progress.retrying
+                  ? "Reconnecting…"
+                  : "Loading matching markets…"}
+                {progress.count > 0 && (
+                  <span>{progress.count.toLocaleString()} loaded</span>
+                )}
+              </>
+            )}
+            <button
+              onClick={() =>
+                change({
+                  from:
+                    feed.scope.from === 0 && feed.scope.to == null
+                      ? "0"
+                      : feed.scope.from || "",
+                  to: feed.scope.to === 0 ? "0" : (feed.scope.to ?? ""),
+                  low: feed.scope.low || "",
+                  high: feed.scope.high === 0 ? "0" : (feed.scope.high ?? ""),
+                })
+              }
+            >
+              Use loaded range
+            </button>
+          </div>
+        ) : shown.length === 0 ? (
           <div className="empty glass">
             {starred && !saved.length ? (
               <>
@@ -853,19 +945,22 @@ function App() {
         {groups.length > limit && (
           <div className="card-sentinel" ref={sentinel} aria-hidden="true" />
         )}
-        <p>
-          {sample
-            ? "Sample data only · Links search Polymarket. Refresh to retry live data."
-            : starred
-              ? "Starred markets · Saved on this device"
-              : items.length.toLocaleString() +
-                " markets loaded · End dates may differ from resolution."}
-        </p>
+        {!needsRange && (
+          <p>
+            {sample
+              ? "Sample data only · Links search Polymarket. Refresh to retry live data."
+              : starred
+                ? "Starred markets · Saved on this device"
+                : items.length.toLocaleString() +
+                  " markets loaded · End dates may differ from resolution."}
+          </p>
+        )}
       </main>
       {phone && navigation}
       {phone && sheet && (
         <FilterSheet
           defaults={defaults}
+          scope={sample || starred ? null : feed.scope}
           filters={f}
           change={change}
           close={() => setSheet(false)}

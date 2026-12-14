@@ -1,3 +1,4 @@
+import { catalogQuery } from "./scope.js";
 import { readMarkets, readHistory } from "./feed.js";
 
 export async function historyFor(token, signal) {
@@ -11,7 +12,10 @@ export async function historyFor(token, signal) {
   return response.json();
 }
 
-export async function request(query, signal = AbortSignal.timeout(22000)) {
+export async function request(query, parent) {
+  const timeout = AbortSignal.timeout(22000);
+  const signal =
+    parent && AbortSignal.any ? AbortSignal.any([timeout, parent]) : timeout;
   if (import.meta.env.MODE === "android")
     return readMarkets(new URLSearchParams(query), signal, "/data/");
   const r = await fetch("/api/markets?" + query, {
@@ -25,17 +29,19 @@ export async function request(query, signal = AbortSignal.timeout(22000)) {
 // replaces a complete snapshot with a prefix of the catalog.
 export async function downloadCatalog(
   onProgress,
-  fetchPage = request,
-  delay = pause,
+  { scope, signal, fetchPage = request, delay = pause } = {},
 ) {
   const byId = new Map();
   const visited = new Set();
-  const query = new URLSearchParams({ catalog: "1" });
+  const query = catalogQuery(scope);
+  const scoped = [...query.keys()].some((key) => key !== "catalog");
   while (true) {
     let page;
     for (let attempt = 0; ; attempt++) {
       try {
-        page = await fetchPage(query.toString());
+        signal?.throwIfAborted();
+        page = await fetchPage(query.toString(), signal);
+        signal?.throwIfAborted();
         if (
           !Array.isArray(page.items) ||
           !(page.next === null || typeof page.next === "string")
@@ -43,7 +49,11 @@ export async function downloadCatalog(
           throw Error("Invalid catalog response");
         break;
       } catch (error) {
-        if (attempt === 2 || globalThis.navigator?.onLine === false)
+        if (
+          signal?.aborted ||
+          attempt === 2 ||
+          globalThis.navigator?.onLine === false
+        )
           throw error;
         onProgress(byId.size, true);
         await delay(500 * 3 ** attempt);
@@ -57,7 +67,7 @@ export async function downloadCatalog(
     query.set("cursor", page.next);
     if (page.size === "100") query.set("size", "100");
   }
-  if (!byId.size) throw Error("No active markets returned");
+  if (!byId.size && !scoped) throw Error("No active markets returned");
   return byId;
 }
 

@@ -20,9 +20,8 @@ const item = (id, probability = 60) => ({
 test("finish every page before filtering, including empty pages and more than 100 cursors", async () => {
   const calls = [];
   const counts = [];
-  const catalog = await downloadCatalog(
-    (n) => counts.push(n),
-    async (params) => {
+  const catalog = await downloadCatalog((n) => counts.push(n), {
+    fetchPage: async (params) => {
       const query = new URLSearchParams(params);
       assert.equal(query.get("catalog"), "1");
       const page = calls.length;
@@ -37,7 +36,7 @@ test("finish every page before filtering, including empty pages and more than 10
         next: page === 113 ? null : "token+/=" + (page + 1),
       };
     },
-  );
+  });
   assert.equal(calls.length, 114);
   assert.equal(calls[0], null);
   assert.equal(calls.at(-1), "token+/=113");
@@ -57,7 +56,7 @@ test("retry only a failed page and reject incomplete catalogs or looping cursors
     if (++tries < 3) throw Error("offline");
     return { items: [item(2)], next: null };
   };
-  const full = await downloadCatalog(() => {}, fetchPage, noWait);
+  const full = await downloadCatalog(() => {}, { fetchPage, delay: noWait });
   assert.equal(full.size, 2);
   assert.equal(tries, 3);
   for (const bad of [
@@ -69,7 +68,9 @@ test("retry only a failed page and reject incomplete catalogs or looping cursors
       throw Error("failed");
     },
   ])
-    await assert.rejects(downloadCatalog(() => {}, bad, noWait));
+    await assert.rejects(
+      downloadCatalog(() => {}, { fetchPage: bad, delay: noWait }),
+    );
 });
 
 test("Gamma keyset cursor and metadata survive Android and Vercel normalization", async (t) => {
@@ -139,11 +140,10 @@ test("smaller page limit sticks on subsequent requests when a large request is r
       next_cursor: calls.length === 2 ? "abc" : undefined,
     });
   });
-  const result = await downloadCatalog(
-    () => {},
-    (q) => readMarkets(new URLSearchParams(q)),
-    noWait,
-  );
+  const result = await downloadCatalog(() => {}, {
+    fetchPage: (q) => readMarkets(new URLSearchParams(q)),
+    delay: noWait,
+  });
   assert.equal(result.size, 2);
   assert.deepEqual(calls, ["500", "100", "100"]);
 });
