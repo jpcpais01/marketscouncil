@@ -5,21 +5,43 @@ export const themes = [
   "Crypto",
   "Economy",
   "Tech",
+  "Tweets",
   "Culture",
   "World",
   "Weather",
+  "Mentions",
+  "Esports",
+  "Up or down",
+  "Stocks",
+  "Elections",
   "Science",
   "Other",
 ];
-const groups = [
+// Distinctive question formats take priority over broad or misleading event tags.
+const formats = [
+  [
+    "Tweets",
+    /\b(?:re)?tweets?\b|\btweet(?:ed|ing)\b|\btwitter\b|\b(?:x|truth social) posts?\b|\bposts? (?:on|to) (?:x\b|truth social)|\bpost count\b|\b(?:elon musk|trump)\s+(?:#\s*)?posts\b|\bhow many posts will\b|\b(?:tweet|post) tracker\b/i,
+  ],
+  ["Mentions", /\bmentions?\b|\bwhat will .+ (?:say|mention)\b/i],
+  ["Up or down", /\bup (?:or |and )?down\b/i],
+  [
+    "Esports",
+    /\b(?:e[ -]?sports|valorant|counter strike|cs2|dota 2|league of legends)\b/i,
+  ],
+  ["Stocks", /\b(?:stocks?|equities|nasdaq|s&p 500|dow jones|ipo)\b/i],
+  ["Elections", /\b(?:elections?|electoral|primaries|presidential nominee)\b/i],
+
   [
     "Weather",
     /\b(weather|temperatures?|rainfall|snowfall|hurricanes?|tornadoes|tornado|typhoons?|precipitation|hottest|coldest|heatwave)\b/i,
   ],
+];
+const groups = [
   ["Crypto", /crypto|bitcoin|ethereum|solana|blockchain|altcoin|\bbtc\b/i],
   [
     "Sports",
-    /sports|soccer|basketball|nfl|nba|mlb|nhl|fifa|tennis|f1\b|champions league|premier league|esports/i,
+    /sports|soccer|basketball|football|cricket|boxing|ufc|nfl|nba|mlb|nhl|fifa|tennis|f1\b|champions league|premier league|esports/i,
   ],
   [
     "Tech",
@@ -27,9 +49,9 @@ const groups = [
   ],
   [
     "Economy",
-    /econom|finance|fed rate|interest rate|stocks|inflation|gdp|recession|commodities|s&p/i,
+    /econom|finance|fed rate|interest rate|inflation|gdp|recession|commodities|s&p/i,
   ],
-  ["Science", /science|climate|space|health/i],
+  ["Science", /science|climate|\bspace\b|health/i],
   ["Culture", /culture|entertainment|movies|music|oscars|celebr/i],
   [
     "World",
@@ -40,8 +62,16 @@ const groups = [
     /politic|election|president|trump|senate|congress|democrat|republican/i,
   ],
 ];
-function category(event, market) {
-  const tags = (event.tags || []).map((t) => t.label).join(" ");
+function category(event, market, labels) {
+  const tags = labels.join(" ");
+  const evidence = [
+    tags,
+    event.title,
+    market.question,
+    event.slug?.replaceAll("-", " "),
+  ].join(" ");
+  const format = formats.find(([, re]) => re.test(evidence));
+  if (format) return format[0];
   for (const text of [
     tags,
     event.category,
@@ -88,10 +118,21 @@ export function normalize(event, m) {
     m.acceptingOrders === false
   )
     return null;
+  const tags = [
+    ...new Set(
+      [...array(event.tags), ...array(m.tags)]
+        .map((tag) => (typeof tag === "string" ? tag : tag?.label || tag?.slug))
+        .filter((label) => typeof label === "string" && label.trim()),
+    ),
+  ];
   return {
     id: String(m.id),
+    eventKey: String(event.id || event.slug || ""),
+    eventTitle: event.title || "",
+    option: String(m.groupItemTitle ?? "").trim(),
+    tags,
     title: m.question,
-    category: category(event, m),
+    category: category(event, m, tags),
     outcome: outcomes[index],
     probability: Number(value) * 100,
     delta:
@@ -125,6 +166,8 @@ export function normalize(event, m) {
 }
 export const defaults = {
   hiddenThemes: [],
+  muted: "",
+  side: "",
   query: "",
   min: 0,
   max: 100,
@@ -143,14 +186,17 @@ export const sorts = {
   "Lowest probability": (a, b) => a.probability - b.probability,
   "Biggest move": (a, b) => Math.abs(b.delta) - Math.abs(a.delta),
 };
-// Keep one card per market. Prefer the larger probability if both sides qualify.
+// Keep one result per market. Prefer the larger probability if both sides qualify.
 function matchingSide(m, f, terms) {
   function matches(side, delta) {
+    if (f.side && side.outcome.toLowerCase() !== f.side.toLowerCase())
+      return false;
     const prob = Math.round(side.probability * 1000) / 1000;
     if (prob < f.min || prob > f.max) return false;
     if (f.direction && !(f.direction === "Up" ? delta > 0 : delta < 0))
       return false;
-    const text = [m.title, m.category, side.outcome].join(" ").toLowerCase();
+    if (!terms.length) return true;
+    const text = searchText(m) + " " + side.outcome.toLowerCase();
     return terms.every((term) => text.includes(term));
   }
   // Sample cards and older saved Yes/No markets contain only the Yes side.
@@ -177,10 +223,17 @@ function matchingSide(m, f, terms) {
 }
 
 export function selectMarkets(items, f, sort, now = Date.now()) {
-  const terms = f.query.toLowerCase().trim().split(/\s+/);
+  const terms = f.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const results = [];
+  const muted = phrases(f.muted)
+    .map((term) => term.replace(/[^\p{L}\p{N}]+/gu, " ").trim())
+    .filter(Boolean);
   for (const m of items) {
     if (f.hiddenThemes.includes(m.category)) continue;
+    if (muted.length) {
+      const text = " " + searchText(m).replace(/[^\p{L}\p{N}]+/gu, " ") + " ";
+      if (muted.some((term) => text.includes(" " + term + " "))) continue;
+    }
     if (
       m.liquidity < Number(f.low) ||
       (f.high && m.liquidity > Number(f.high)) ||
@@ -196,4 +249,59 @@ export function selectMarkets(items, f, sort, now = Date.now()) {
     if (match) results.push(match);
   }
   return results.sort(sorts[sort]);
+}
+
+function searchText(m) {
+  return [m.title, m.eventTitle, m.option, m.category, ...(m.tags || [])]
+    .join(" ")
+    .toLowerCase();
+}
+export function phrases(value = "") {
+  return [
+    ...new Set(
+      value
+        .toLowerCase()
+        .split(",")
+        .map((word) => word.trim())
+        .filter((label) => typeof label === "string" && label.trim()),
+    ),
+  ];
+}
+
+// Some deadline ladders are published as separate single-market events.
+const deadline =
+  /^(.{10,}?)\s+by\s+((?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?)\??$/i;
+
+export function groupMarkets(matches) {
+  const events = new Map();
+  for (const m of matches) {
+    const key = m.eventKey ? "event:" + m.eventKey : "market:" + m.id;
+    if (!events.has(key)) events.set(key, []);
+    events.get(key).push(m);
+  }
+  const groups = new Map();
+  for (const [key, rows] of events) {
+    const date = rows.length === 1 && rows[0].title.match(deadline);
+    const groupKey = date ? "deadline:" + date[1].toLowerCase() : key;
+    if (!groups.has(groupKey))
+      groups.set(groupKey, { key: groupKey, rows: [] });
+    groups.get(groupKey).rows.push(...rows);
+  }
+  return [...groups.values()].map((group) => {
+    const { rows } = group;
+    const dates = rows.map((m) => m.title.match(deadline));
+    const sameStem =
+      dates[0] &&
+      dates.every((d) => d && d[1].toLowerCase() === dates[0][1].toLowerCase());
+    const title = sameStem ? dates[0][1] : rows[0].eventTitle || rows[0].title;
+    const labels = rows.map((m, i) =>
+      sameStem ? "By " + dates[i][2] : m.option || m.title,
+    );
+    const distinct = new Set(labels).size === labels.length;
+    return {
+      ...group,
+      title,
+      labels: distinct ? labels : rows.map((m) => m.title),
+    };
+  });
 }

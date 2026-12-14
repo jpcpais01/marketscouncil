@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
   Check,
+  X,
+  Plus,
   ChevronDown,
   EyeOff,
   CalendarDays,
@@ -9,7 +11,7 @@ import {
 } from "lucide-react";
 import { icons } from "./Artwork";
 import { Sheet } from "./pwa";
-import { themes, sorts, defaults, selectMarkets } from "./market";
+import { themes, sorts, defaults, selectMarkets, phrases } from "./market";
 
 export function money(value) {
   return (
@@ -121,7 +123,7 @@ function Range({ f, change, prob = false }) {
   return (
     <div className="range">
       <div>
-        {prob ? "Probability · either side" : label}
+        {label}
         <span>{value}</span>
       </div>
       <div
@@ -184,41 +186,205 @@ const endings = {
   "Next 90 days": 90,
   "Next year": 365,
 };
-function Themes({ hiddenThemes, change }) {
+function Themes({ f, change, items }) {
+  const { hiddenThemes, muted } = f;
+  const [more, setMore] = useState(false);
+  const hiddenWords = phrases(muted);
+  const availableTags = React.useMemo(() => {
+    const counts = new Map();
+    for (const m of items)
+      for (const tag of m.tags || []) {
+        if (
+          tag.length > 32 ||
+          tag.includes(",") ||
+          themes.some((t) => t.toLowerCase() === tag.toLowerCase()) ||
+          /^(recurring|featured|hide from new|all)$/i.test(tag)
+        )
+          continue;
+        counts.set(tag, (counts.get(tag) || 0) + 1);
+      }
+    return [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a));
+  }, [items]);
+  const lastWord = muted.split(",").at(-1).trim().toLowerCase();
+  const suggestions =
+    lastWord && !availableTags.some((tag) => tag.toLowerCase() === lastWord)
+      ? availableTags.filter((tag) => tag.toLowerCase().includes(lastWord))
+      : [];
+  const tags = (suggestions.length ? suggestions : availableTags).slice(0, 12);
+  function themeButton(theme) {
+    const hidden = hiddenThemes.includes(theme);
+    const Icon = hidden ? EyeOff : icons[theme];
+    return (
+      <button
+        key={theme}
+        type="button"
+        aria-pressed={hidden}
+        title={(hidden ? "Show " : "Hide ") + theme}
+        onClick={() =>
+          change({
+            hiddenThemes: hidden
+              ? hiddenThemes.filter((item) => item !== theme)
+              : [...hiddenThemes, theme],
+          })
+        }
+      >
+        <Icon aria-hidden="true" />
+        {theme}
+      </button>
+    );
+  }
+  const main = themes.slice(0, 9),
+    extra = themes.slice(9);
+  const extras =
+    extra.filter((t) => hiddenThemes.includes(t)).length + hiddenWords.length;
   return (
-    <div className="themes" role="group" aria-labelledby="hide-themes">
-      <div className="theme-heading">
-        <span id="hide-themes">Hide themes</span>
-        {hiddenThemes.length > 0 && (
-          <button type="button" onClick={() => change({ hiddenThemes: [] })}>
-            Show all
-          </button>
-        )}
-      </div>
-      <div className="theme-options">
-        {themes.map((theme) => {
-          const hidden = hiddenThemes.includes(theme);
-          const Icon = hidden ? EyeOff : icons[theme];
-          return (
+    <div className="theme-section">
+      <div className="themes" role="group" aria-labelledby="hide-themes">
+        <div className="theme-heading">
+          <span id="hide-themes">Hide themes</span>
+          {(hiddenThemes.length > 0 || muted) && (
             <button
-              key={theme}
               type="button"
-              aria-pressed={hidden}
-              title={hidden ? "Show " + theme : "Hide " + theme}
-              onClick={() =>
-                change({
-                  hiddenThemes: hidden
-                    ? hiddenThemes.filter((item) => item !== theme)
-                    : [...hiddenThemes, theme],
-                })
-              }
+              onClick={() => change({ hiddenThemes: [], muted: "" })}
             >
-              <Icon aria-hidden="true" />
-              {theme}
+              Show all
             </button>
-          );
-        })}
+          )}
+        </div>
+        <div className="theme-options">
+          {main.map(themeButton)}
+          <button
+            className="extras"
+            aria-expanded={more}
+            onClick={() => setMore(!more)}
+          >
+            {more ? <ChevronDown /> : <Plus />}
+            {more ? "Less" : extras ? "More (" + extras + ")" : "More"}
+          </button>
+        </div>
       </div>
+      {more && (
+        <div className="extra-themes">
+          <div className="theme-options">{extra.map(themeButton)}</div>
+          <label className="mute-words">
+            Hide words or phrases
+            <input
+              value={muted}
+              maxLength={400}
+              placeholder="e.g. Elon Musk, Bitcoin, NBA"
+              onChange={(e) => change({ muted: e.target.value })}
+            />
+            <small>
+              Separate phrases with commas. Matches titles, options and tags.
+            </small>
+          </label>
+          {tags.length > 0 && (
+            <div className="tag-suggestions">
+              {tags.map((tag) => {
+                const key = tag.toLowerCase(),
+                  hidden = hiddenWords.includes(key);
+                return (
+                  <button
+                    key={tag}
+                    aria-pressed={hidden}
+                    onClick={() => {
+                      const words = suggestions.length
+                        ? phrases(muted.slice(0, muted.lastIndexOf(",") + 1))
+                        : hiddenWords;
+                      change({
+                        muted: (hidden
+                          ? words.filter((t) => t !== key)
+                          : [...words, key]
+                        ).join(", "),
+                      });
+                    }}
+                  >
+                    {hidden ? <EyeOff /> : <Plus />}
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+function QuickFilters({ f, change }) {
+  return (
+    <div className="quick">
+      <div role="group" aria-label="Outcome">
+        {["", "Yes", "No"].map((side) => (
+          <button
+            key={side}
+            aria-pressed={f.side === side}
+            onClick={() => change({ side })}
+          >
+            {side || "Either side"}
+          </button>
+        ))}
+      </div>
+      <button
+        aria-pressed={f.min === 80 && f.max === 95}
+        onClick={() =>
+          change(
+            f.min === 80 && f.max === 95
+              ? { min: 0, max: 100 }
+              : { min: 80, max: 95 },
+          )
+        }
+      >
+        80–95%
+      </button>
+      <button
+        aria-pressed={f.to === 7 && !f.from}
+        onClick={() => change({ from: "", to: f.to === 7 && !f.from ? "" : 7 })}
+      >
+        Next 7 days
+      </button>
+    </div>
+  );
+}
+export function ActiveFilters({ f, change }) {
+  const words = phrases(f.muted);
+  const entries = [
+    ...f.hiddenThemes.map((t) => [
+      "Hide " + t,
+      { hiddenThemes: f.hiddenThemes.filter((v) => v !== t) },
+    ]),
+    ...words.map((t) => [
+      "Mute “" + t + "”",
+      { muted: words.filter((v) => v !== t).join(", ") },
+    ]),
+    f.side && [f.side + " only", { side: "" }],
+    (f.min !== 0 || f.max !== 100) && [
+      f.min + "–" + f.max + "%",
+      { min: 0, max: 100 },
+    ],
+    (f.low || f.high) && [
+      "Liquidity " + money(+f.low) + "–" + (f.high ? money(+f.high) : "∞"),
+      { low: "", high: "" },
+    ],
+    (f.from || f.to) && [
+      (f.from || 0) + "–" + (f.to || "∞") + " days",
+      { from: "", to: "" },
+    ],
+    f.vol && ["Volume ≥ " + money(+f.vol), { vol: "" }],
+    f.direction && ["24h " + f.direction, { direction: "" }],
+  ].filter(Boolean);
+  return (
+    <div className="active-filters" aria-label="Active filters">
+      {entries.map(([label, fields]) => (
+        <button
+          key={label}
+          aria-label={"Remove filter: " + label}
+          onClick={() => change(fields)}
+        >
+          <span>{label}</span>
+          <X />
+        </button>
+      ))}
     </div>
   );
 }
@@ -280,7 +446,8 @@ export function FilterSheet({ filters, change, close, items, sort }) {
   return (
     <Sheet title="Filters" close={close}>
       <div className="sheet-content">
-        <Themes hiddenThemes={draft.hiddenThemes} change={edit} />
+        <Themes f={draft} change={edit} items={items} />
+        <QuickFilters f={draft} change={edit} />
         <Range f={draft} change={edit} prob />
         <Range f={draft} change={edit} />
         <label className="end-picker">
@@ -374,15 +541,15 @@ function MoreFilters({ filters, change, close }) {
     </form>
   );
 }
-export function Filters({ f, change }) {
-  const { hiddenThemes } = f;
+export function Filters({ f, change, items }) {
   const custom = f.from !== "" || !Object.values(endings).includes(f.to);
   const endLabel = custom
     ? (f.from || 0) + "–" + (f.to || "∞") + " days"
     : Object.keys(endings).find((key) => endings[key] === f.to);
   return (
     <section className="filters glass" aria-label="Market filters">
-      <Themes hiddenThemes={hiddenThemes} change={change} />
+      <Themes f={f} change={change} items={items} />
+      <QuickFilters f={f} change={change} />
       <div className="controls">
         <Range f={f} change={change} prob />
         <Range f={f} change={change} />

@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState, useMemo, useId } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Compass,
+  ChevronDown,
+  Layers,
   SlidersHorizontal,
   Star,
   RefreshCw,
@@ -24,10 +26,12 @@ import {
 import "@fontsource-variable/inter";
 import "./style.css";
 import "./mobile.css";
+import "./browse.css";
+import { request, useDiscovery, mergeMarkets } from "./discovery";
 import { Install, usePhone, saveSnapshot, readSnapshot } from "./pwa";
 import { samples } from "./sample";
-import { defaults, day, selectMarkets } from "./market";
-import { Filters, FilterSheet, money, Sort } from "./Filters";
+import { defaults, day, selectMarkets, groupMarkets } from "./market";
+import { Filters, FilterSheet, money, Sort, ActiveFilters } from "./Filters";
 import { Artwork } from "./Artwork";
 
 function useStored(name, initial) {
@@ -134,10 +138,8 @@ function Chart({ m, updated }) {
     </svg>
   );
 }
-function Card({ market: m, star, toggle, now, updated, notify }) {
+function Metrics({ m, now, notify }) {
   const [copied, set] = useState(false);
-  const up = m.delta >= 0;
-  const Arrow = up ? ArrowUpRight : ArrowDownRight;
   const linkName = m.art ? "Search Polymarket" : "Open market on Polymarket";
   const copyName = m.art ? "Copy Polymarket search URL" : "Copy market URL";
   async function copy() {
@@ -150,6 +152,151 @@ function Card({ market: m, star, toggle, now, updated, notify }) {
       window.prompt("Copy this link", m.url);
     }
   }
+  return (
+    <footer aria-label={"Market details for " + m.title}>
+      <span title={"24h volume: $" + m.volume.toLocaleString()}>
+        <ChartNoAxesColumn />
+        {money(m.volume)}
+      </span>
+      <span title={"Liquidity: $" + m.liquidity.toLocaleString()}>
+        <Waves />
+        {money(m.liquidity)}
+      </span>
+      <span
+        title={
+          m.end
+            ? "End date: " + new Date(m.end).toLocaleString()
+            : "End date unknown"
+        }
+      >
+        <Clock3 />
+        {remaining(m.end, now)}
+      </span>
+      <button
+        onClick={copy}
+        className="icon"
+        title={copyName}
+        aria-label={copyName}
+      >
+        {copied ? <Check /> : <Copy />}
+      </button>
+      <a
+        className="icon external"
+        href={m.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={linkName}
+        aria-label={linkName}
+      >
+        <ExternalLink />
+      </a>
+    </footer>
+  );
+}
+
+function EventCard({ group, stars, toggle, now, updated, notify }) {
+  const [selection, select] = useState(null);
+  const [expanded, expand] = useState(false);
+  const { rows, title, labels } = group;
+  const found = rows.findIndex((row) => row.id === selection);
+  const index = Math.max(0, found);
+  const current = rows[index];
+  // Keep the selected option and its link visible when collapsing.
+  const visible = expanded ? rows.keys() : [0, Math.max(1, index)];
+  return (
+    <article className="glass event-card">
+      <div className="event-heading">
+        <Artwork market={rows[0]} />
+        <div>
+          <div className="event-caption">
+            {rows[0].category}
+            <span>·</span>
+            <Layers />
+            {rows.length} markets
+          </div>
+          <h2>{title}</h2>
+        </div>
+      </div>
+      <div
+        className="options"
+        role="group"
+        aria-label="Select a market to see its details"
+      >
+        {Array.from(visible, (i) => {
+          const row = rows[i];
+          const saved = Boolean(stars[row.id]);
+          return (
+            <div
+              key={row.id}
+              className={"option" + (current.id === row.id ? " chosen" : "")}
+            >
+              <button
+                className="select-option"
+                aria-pressed={current.id === row.id}
+                onClick={() => select(row.id)}
+                title={row.title}
+              >
+                <span>{labels[i]}</span>
+                <b>{Number(row.probability.toFixed(1))}%</b>
+                <small
+                  data-side={row.outcome.toLowerCase()}
+                  title={row.outcome}
+                >
+                  {row.outcome}
+                </small>
+              </button>
+              <button
+                aria-pressed={saved}
+                className={"icon row-star " + (saved ? "saved" : "")}
+                aria-label={(saved ? "Unstar " : "Star ") + labels[i]}
+                onClick={() => toggle(row)}
+              >
+                <Star fill={saved ? "currentColor" : "none"} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {rows.length > 2 && (
+        <button
+          className="expand-options"
+          aria-expanded={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          {expanded ? "Show fewer" : "Show " + (rows.length - 2) + " more"}
+          <ChevronDown />
+        </button>
+      )}
+      <div className="option-detail">
+        <span title={current.title}>24h change</span>
+        {(current.chart || current.token) && (
+          <div
+            className={"option-chart " + (current.delta < 0 ? "down" : "up")}
+          >
+            <Chart
+              key={current.token || current.id + current.outcome}
+              m={current}
+              updated={updated}
+            />
+          </div>
+        )}
+        {current.delta == null ? (
+          <span>—</span>
+        ) : (
+          <span className={current.delta < 0 ? "down" : "up"}>
+            {current.delta > 0 ? "+" : ""}
+            {Number(current.delta.toFixed(1))}pp
+          </span>
+        )}
+      </div>
+      <Metrics key={current.id} m={current} now={now} notify={notify} />
+    </article>
+  );
+}
+
+function Card({ market: m, star, toggle, now, updated, notify }) {
+  const up = m.delta >= 0;
+  const Arrow = up ? ArrowUpRight : ArrowDownRight;
   return (
     <article
       className="glass card"
@@ -212,53 +359,9 @@ function Card({ market: m, star, toggle, now, updated, notify }) {
         </div>
         <Chart key={m.token || m.outcome} m={m} updated={updated} />
       </div>
-      <footer>
-        <span title={"24h volume: $" + m.volume.toLocaleString()}>
-          <ChartNoAxesColumn />
-          {money(m.volume)}
-        </span>
-        <span title={"Liquidity: $" + m.liquidity.toLocaleString()}>
-          <Waves />
-          {money(m.liquidity)}
-        </span>
-        <span
-          title={
-            m.end
-              ? "End date: " + new Date(m.end).toLocaleString()
-              : "End date unknown"
-          }
-        >
-          <Clock3 />
-          {remaining(m.end, now)}
-        </span>
-        <button
-          onClick={copy}
-          className="icon"
-          title={copyName}
-          aria-label={copyName}
-        >
-          {copied ? <Check /> : <Copy />}
-        </button>
-        <a
-          className="icon external"
-          href={m.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={linkName}
-          aria-label={linkName}
-        >
-          <ExternalLink />
-        </a>
-      </footer>
+      <Metrics m={m} now={now} notify={notify} />
     </article>
   );
-}
-async function request(query) {
-  const r = await fetch("/api/markets?" + query, {
-    signal: AbortSignal.timeout(13000),
-  });
-  if (!r.ok) throw Error();
-  return r.json();
 }
 function App() {
   const phone = usePhone();
@@ -270,8 +373,13 @@ function App() {
   const [list, setList] = useStored("ml.list", false);
   const [stars, setStars] = useStored("ml.stars", {});
   const [starred, setStarred] = useState(false);
-  const [f, setFilters] = useState(defaults);
-  const [sort, setSort] = useState("24h volume");
+  const [preferences, storePreferences] = useStored("ml.filters.v1", {});
+  const [query, setQuery] = useState("");
+  const f = useMemo(
+    () => ({ ...defaults, ...preferences, query }),
+    [preferences, query],
+  );
+  const [sort, setSort] = useStored("ml.sort", "24h volume");
   const [limit, setLimit] = useState(12);
   const [feed, setFeed] = useState({
     items: [],
@@ -295,10 +403,20 @@ function App() {
   const saved = Object.values(stars).filter(
     (m) => !!m.art === sample || offlineStars,
   );
-  const shown = useMemo(
-    () => selectMarkets(starred ? saved : feed.items, f, sort, now),
-    [starred, stars, feed, f, sort, now],
+  const discovery = useDiscovery(
+    f.query,
+    !starred && !sample && !offline && !loading,
+    feed.updated,
   );
+  const items = useMemo(
+    () => (starred ? saved : mergeMarkets(feed.items, discovery?.items)),
+    [starred, stars, feed, discovery?.items],
+  );
+  const shown = useMemo(
+    () => selectMarkets(items, f, sort, now),
+    [items, f, sort, now],
+  );
+  const groups = useMemo(() => groupMarkets(shown), [shown]);
   const hasFilters = Object.keys(f).some(
     (k) =>
       k !== "query" &&
@@ -306,14 +424,17 @@ function App() {
   );
   const filtered = hasFilters || Boolean(f.query);
   const change = (fields) => {
-    setFilters((old) => ({ ...old, ...fields }));
+    const { query, ...rest } = fields;
+    if (query !== undefined) setQuery(query);
+    if (Object.keys(rest).length)
+      storePreferences((old) => ({ ...old, ...rest }));
     setLimit(12);
   };
   function toggle(m) {
     setStars((old) => {
       const next = { ...old };
       if (next[m.id]) delete next[m.id];
-      else next[m.id] = feed.items.find((item) => item.id === m.id) ?? m;
+      else next[m.id] = items.find((item) => item.id === m.id) ?? m;
       return next;
     });
     notify(stars[m.id] ? "Removed from starred" : "Added to starred");
@@ -322,8 +443,18 @@ function App() {
     if (busy) return;
     setBusy(true);
     try {
-      const page = append ? feed.page + 1 : 0;
-      const { items, more } = await request("page=" + page);
+      // Refresh automatically loaded pages together so narrow filters keep their matches.
+      const page = append
+        ? feed.page + 1
+        : silent && feed.autoExpanded
+          ? feed.page
+          : 0;
+      const pages = append
+        ? [page]
+        : Array.from({ length: page + 1 }, (_, i) => i);
+      const batches = await Promise.all(pages.map((n) => request("page=" + n)));
+      const items = batches.flatMap((batch) => batch.items);
+      const more = batches.at(-1).more;
       setOffline(false);
       const unique = new Map(
         [...(append ? feed.items : []), ...items].map((m) => [m.id, m]),
@@ -333,15 +464,16 @@ function App() {
       );
       const fresh = new Map(unique);
       const updated = Date.now();
-      if (!append && items.length) saveSnapshot(items, updated);
+      if (!append && items.length) saveSnapshot(batches[0].items, updated);
       setFeed({
         items: [...unique.values()],
         mode: "live",
+        autoExpanded: silent && page > 0,
         updated,
         page,
         more,
       });
-      if (append) setLimit((v) => v + 12);
+      if (append && !silent) setLimit((v) => v + 12);
       else if (!loading && !silent) notify("Markets refreshed");
       if (!append)
         for (let i = 0; i < missing.length; i += 40) {
@@ -406,13 +538,32 @@ function App() {
       window.removeEventListener("keydown", shortcuts);
     };
   }, []);
+  // Fill sparse filtered pages without requiring a succession of empty clicks.
+  useEffect(() => {
+    if (
+      starred ||
+      discovery ||
+      offline ||
+      busy ||
+      feed.mode !== "live" ||
+      !feed.more ||
+      groups.length >= 12 ||
+      feed.page >= 3
+    )
+      return;
+    const timer = setTimeout(() => load(true, true), 550);
+    return () => clearTimeout(timer);
+  }, [starred, discovery, offline, busy, feed, groups.length, f]);
   const refresh = useRef();
   refresh.current = (reconnect = false) => {
     if (
       navigator.onLine &&
       !document.hidden &&
       !busy &&
-      (reconnect || (feed.page === 0 && !sample))
+      (reconnect ||
+        ((feed.page === 0 || feed.autoExpanded) &&
+          !sample &&
+          !discovery?.paginated))
     )
       load(false, true);
   };
@@ -451,7 +602,7 @@ function App() {
         ? "Offline"
         : feed.mode === "stale"
           ? "Last saved"
-          : feed.page
+          : feed.page && !feed.autoExpanded
             ? "Loaded"
             : "Live data";
   function navigate(tab) {
@@ -523,7 +674,10 @@ function App() {
                 if (e.key === "Enter") e.currentTarget.blur();
               }}
               ref={search}
-              placeholder="Search markets..."
+              maxLength={150}
+              placeholder={
+                starred ? "Search starred markets..." : "Search markets..."
+              }
               aria-label="Search markets"
               value={f.query}
               onChange={(e) => change({ query: e.target.value })}
@@ -540,7 +694,8 @@ function App() {
             )}
           </label>
         </div>
-        {!phone && <Filters f={f} change={change} />}
+        {!phone && <Filters f={f} change={change} items={items} />}
+        {hasFilters && <ActiveFilters f={f} change={change} />}
         {feed.updated && (offline || feed.mode === "stale") && (
           <p className="snapshot">
             Saved prices · {new Date(feed.updated).toLocaleString()}
@@ -554,8 +709,18 @@ function App() {
                 " market" +
                 (shown.length === 1 ? "" : "s")}
           </strong>
+          {groups.length < shown.length && (
+            <span className="card-count">
+              in {groups.length.toLocaleString()}{" "}
+              {groups.length === 1 ? "card" : "cards"}
+            </span>
+          )}
           {filtered && (
-            <button className="reset" onClick={() => change(defaults)}>
+            <button
+              aria-label="Reset filters"
+              className="reset"
+              onClick={() => change(defaults)}
+            >
               <RotateCcw size={14} />
               Reset<span> filters</span>
             </button>
@@ -584,6 +749,16 @@ function App() {
             </button>
           </div>
         </div>
+        {discovery?.loading && (
+          <p className="search-info" role="status">
+            Searching Polymarket…
+          </p>
+        )}
+        {discovery?.failed && (
+          <p className="search-info">
+            Search unavailable · Showing loaded matches
+          </p>
+        )}
         {loading ? (
           <div className="empty glass">
             <LoaderCircle className="spin" />
@@ -611,7 +786,11 @@ function App() {
                 ) : (
                   <>
                     <SearchX size={32} />
-                    No markets match these filters.
+                    {discovery?.loading || busy
+                      ? "Looking for matches…"
+                      : starred
+                        ? "No starred markets match."
+                        : "No matching markets found yet."}
                     <button onClick={() => change(defaults)}>
                       Reset filters
                     </button>
@@ -620,29 +799,54 @@ function App() {
               </div>
             ) : (
               <div className={"markets" + (list ? " list" : "")}>
-                {shown.slice(0, limit).map((m) => (
-                  <Card
-                    key={m.id}
-                    market={m}
-                    star={!!stars[m.id]}
-                    toggle={() => toggle(m)}
-                    now={now}
-                    updated={feed.updated}
-                    notify={notify}
-                  />
-                ))}
+                {groups.slice(0, limit).map((group) => {
+                  const m = group.rows[0];
+                  return group.rows.length > 1 ? (
+                    <EventCard
+                      key={group.key}
+                      group={group}
+                      stars={stars}
+                      toggle={toggle}
+                      now={now}
+                      updated={feed.updated}
+                      notify={notify}
+                    />
+                  ) : (
+                    <Card
+                      key={m.id}
+                      market={m}
+                      star={!!stars[m.id]}
+                      toggle={() => toggle(m)}
+                      now={now}
+                      updated={feed.updated}
+                      notify={notify}
+                    />
+                  );
+                })}
               </div>
             )}
-            {shown.length > limit ? (
+            {groups.length > limit ? (
               <button
                 className="load glass"
                 onClick={() => setLimit(limit + 12)}
               >
-                Show more markets
+                Show more · {groups.length - limit} remaining
+              </button>
+            ) : discovery?.more ? (
+              <button
+                className="load glass"
+                onClick={() => {
+                  discovery.next();
+                  setLimit((n) => n + 12);
+                }}
+              >
+                More search results
               </button>
             ) : (
               feed.more &&
-              !starred && (
+              !starred &&
+              !offline &&
+              (!discovery || discovery.failed) && (
                 <button
                   className="load glass"
                   disabled={busy}
@@ -655,7 +859,10 @@ function App() {
             <p>
               {sample
                 ? "Sample data only · Links search Polymarket. Refresh to retry live data."
-                : "Polymarket · Filters apply to loaded markets. End dates may differ from resolution."}
+                : starred
+                  ? "Starred markets · Saved on this device"
+                  : items.length.toLocaleString() +
+                    " markets loaded · End dates may differ from resolution."}
             </p>
           </>
         )}
@@ -666,7 +873,7 @@ function App() {
           filters={f}
           change={change}
           close={() => setSheet(false)}
-          items={starred ? saved : feed.items}
+          items={items}
           sort={sort}
         />
       )}

@@ -1,6 +1,12 @@
 import React from "react";
 import { useState } from "react";
 import {
+  MessageCircle,
+  Mic,
+  Gamepad2,
+  ArrowUpDown,
+  TrendingUp,
+  Vote,
   Landmark,
   Globe2,
   Atom,
@@ -17,6 +23,12 @@ import {
   Coins,
 } from "lucide-react";
 export const icons = {
+  Tweets: MessageCircle,
+  Mentions: Mic,
+  Esports: Gamepad2,
+  "Up or down": ArrowUpDown,
+  Elections: Vote,
+  Stocks: TrendingUp,
   Politics: Landmark,
   World: Globe2,
   Weather: CloudSun,
