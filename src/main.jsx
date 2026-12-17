@@ -24,7 +24,7 @@ import {
   Check,
   ChartNoAxesColumn,
   Clock3,
-  Waves,
+  ArrowLeftRight,
   ArrowUpRight,
   ArrowDownRight,
   RotateCcw,
@@ -176,9 +176,17 @@ function Metrics({ m, now, notify }) {
         <ChartNoAxesColumn />
         {money(m.volume)}
       </span>
-      <span title={"Liquidity: $" + m.liquidity.toLocaleString()}>
-        <Waves />
-        {money(m.liquidity)}
+      <span
+        className="spread-metric"
+        title="Bid–ask spread"
+        aria-label={
+          m.spreadCents == null
+            ? "Spread unavailable"
+            : "Spread " + m.spreadCents + " cents"
+        }
+      >
+        <ArrowLeftRight />
+        {m.spreadCents == null ? "—" : m.spreadCents + "¢"}
       </span>
       <span
         title={
@@ -463,8 +471,9 @@ function App() {
     () => ({ ...defaults, ...preferences, query }),
     [defaults, preferences, query],
   );
-  const scope = useMemo(() => catalogScope(f), [f.from, f.to, f.low, f.high]);
-  const [sort, setSort] = useStored("ml.sort", "24h volume");
+  const scope = useMemo(() => catalogScope(f), [f.from, f.to]);
+  const [savedSort, setSort] = useStored("ml.sort", "24h volume");
+  const sort = savedSort === "Liquidity" ? "Tightest spread" : savedSort;
   const [limit, setLimit] = useState(batchSize);
   const sentinel = useRef(null);
   const inFlight = useRef(null);
@@ -601,7 +610,18 @@ function App() {
       if (starting) {
         const savedFeed = await readSnapshot();
         if (signal.aborted) return;
-        if (savedFeed && coversScope(savedFeed.scope, scope)) {
+        // Old snapshots lack quotes and may have excluded low-liquidity
+        // markets. Rebuild once online before applying a spread limit.
+        const legacy = savedFeed && !savedFeed.hasSpreads;
+        if (
+          savedFeed &&
+          coversScope(savedFeed.scope, scope) &&
+          (!legacy || !navigator.onLine)
+        ) {
+          if (legacy)
+            setIssue(
+              "Previous scan has no spreads. Choose Any to see saved markets, then run Full scan when online.",
+            );
           setNow(Date.now());
           setFeed({ ...savedFeed, mode: "cached" });
           return;
@@ -828,7 +848,7 @@ function App() {
                 )}
                 <button
                   disabled={!!busy || offline}
-                  title="Check every market in your date and liquidity range for new matches"
+                  title="Check every market in your date range for new matches"
                   onClick={scan}
                 >
                   <ScanLine className={scanning ? "spin" : ""} />

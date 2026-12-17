@@ -13,7 +13,7 @@ const item = (id, probability = 60) => ({
   probability,
   outcome: "Yes",
   end: Date.now() + day,
-  liquidity: 0,
+  spreadCents: 2,
   volume: 100,
 });
 

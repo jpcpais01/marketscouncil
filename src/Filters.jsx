@@ -69,70 +69,69 @@ function Choice({ onClick, active, children }) {
   );
 }
 
-const limits = [
-  0,
-  1000,
-  2500,
-  5000,
-  10000,
-  25000,
-  50000,
-  75000,
-  100000,
-  150000,
-  200000,
-  250000,
-  350000,
-  500000,
-  750000,
-  1000000,
-  1500000,
-  2000000,
-  3000000,
-  5000000,
-  10000000,
-  25000000,
-  50000000,
-  Infinity,
-];
-function Range({ f, change, prob = false }) {
-  const max = prob ? 100 : limits.length - 1;
-  const left = prob
-    ? f.min
-    : Math.max(
-        0,
-        limits.findLastIndex((v) => v <= Number(f.low)),
-      );
-  const right = prob
-    ? f.max
-    : limits.findIndex((v) => v >= Number(f.high || Infinity));
-  const label = prob ? "Probability" : "Liquidity";
-  const value = prob
-    ? f.min + "% – " + f.max + "%"
-    : money(Number(f.low)) + " – " + (f.high ? money(Number(f.high)) : "Any");
+function SpreadLimit({ f, change }) {
+  const value = f.maxSpread;
+  return (
+    <div
+      className="range spread-limit"
+      role="group"
+      aria-label="Maximum bid–ask spread"
+    >
+      <div>
+        <label htmlFor="spread-limit">Max spread</label>
+        <label className="spread-input">
+          <input
+            id="spread-limit"
+            type="number"
+            inputMode="decimal"
+            min="0"
+            max="100"
+            step="any"
+            placeholder="Any"
+            aria-label="Max spread in cents"
+            value={value}
+            onChange={(e) => {
+              const input = e.target.value;
+              change({
+                maxSpread:
+                  input === "" ? "" : Math.min(100, Math.max(0, Number(input))),
+              });
+            }}
+          />
+          {value !== "" && "¢"}
+        </label>
+      </div>
+      <div className="spread-presets">
+        {["", 0.5, 1, 2, 5].map((limit) => (
+          <button
+            key={limit}
+            type="button"
+            aria-pressed={value === limit}
+            onClick={() => change({ maxSpread: limit })}
+          >
+            {limit === "" ? "Any" : limit + "¢"}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ProbabilityRange({ f, change }) {
+  const max = 100;
+  const left = f.min;
+  const right = f.max;
   const [active, setActive] = useState(0);
   function adjust(i, v) {
-    if (i === 0) {
-      v = Math.min(v, right);
-      change(
-        prob
-          ? { min: v }
-          : { low: Math.min(limits[v], Number(f.high || 50000000)) || "" },
-      );
-    } else {
-      v = Math.max(v, left);
-      change(
-        prob
-          ? { max: v }
-          : { high: v === max ? "" : Math.max(limits[v], Number(f.low)) },
-      );
-    }
+    change(i === 0 ? { min: Math.min(v, right) } : { max: Math.max(v, left) });
   }
   return (
     <div className="range">
       <div>
-        {label}
-        <span>{value}</span>
+        Probability
+        <span>
+          {left}% – {right}%
+        </span>
       </div>
       <div
         className="track"
@@ -156,16 +155,8 @@ function Range({ f, change, prob = false }) {
             min="0"
             max={max}
             value={v}
-            aria-label={(i ? "Maximum " : "Minimum ") + label.toLowerCase()}
-            aria-valuetext={
-              prob
-                ? v + "%"
-                : i
-                  ? f.high
-                    ? money(f.high)
-                    : "Any"
-                  : money(f.low)
-            }
+            aria-label={i ? "Maximum probability" : "Minimum probability"}
+            aria-valuetext={v + "%"}
             style={{
               zIndex:
                 (left === right
@@ -371,10 +362,7 @@ export function ActiveFilters({ f, change }) {
       f.min + "–" + f.max + "%",
       { min: 0, max: 100 },
     ],
-    (f.low || f.high) && [
-      "Liquidity " + money(+f.low) + "–" + (f.high ? money(+f.high) : "∞"),
-      { low: "", high: "" },
-    ],
+    f.maxSpread !== "" && ["Spread ≤ " + f.maxSpread + "¢", { maxSpread: "" }],
     (f.from || f.to) && [
       (f.from || 0) + "–" + (f.to || "∞") + " days",
       { from: "", to: "" },
@@ -407,7 +395,7 @@ function AdvancedFields({ form, set }) {
           inputMode="decimal"
           step="any"
           min="0"
-          placeholder={["high", "to"].includes(key) ? "No limit" : "0"}
+          placeholder={key === "to" ? "No limit" : "0"}
           value={form[key]}
           onChange={(e) => set({ ...form, [key]: e.target.value })}
         />
@@ -416,10 +404,6 @@ function AdvancedFields({ form, set }) {
   }
   return (
     <>
-      <div>
-        {field("low", "Min liquidity ($)")}
-        {field("high", "Max liquidity ($)")}
-      </div>
       <div>
         {field("from", "Min days left")}
         {field("to", "Max days left")}
@@ -440,10 +424,7 @@ function AdvancedFields({ form, set }) {
   );
 }
 function invalidRange(form) {
-  return (
-    (form.high !== "" && +form.high < +form.low) ||
-    (form.to !== "" && +form.to < +form.from)
-  );
+  return form.to !== "" && +form.to < +form.from;
 }
 export function FilterSheet({
   defaults,
@@ -469,8 +450,8 @@ export function FilterSheet({
       <div className="sheet-content">
         <Themes f={draft} change={edit} items={items} />
         <QuickFilters f={draft} change={edit} />
-        <Range f={draft} change={edit} prob />
-        <Range f={draft} change={edit} />
+        <ProbabilityRange f={draft} change={edit} />
+        <SpreadLimit f={draft} change={edit} />
         <label className="end-picker">
           Time to end
           <select
@@ -555,8 +536,6 @@ function MoreFilters({ filters, change, close }) {
           onClick={() =>
             set({
               ...form,
-              low: "",
-              high: "",
               from: "",
               to: "",
               vol: "",
@@ -583,8 +562,8 @@ export function Filters({ f, change, items }) {
       <Themes f={f} change={change} items={items} />
       <QuickFilters f={f} change={change} />
       <div className="controls">
-        <Range f={f} change={change} prob />
-        <Range f={f} change={change} />
+        <ProbabilityRange f={f} change={change} />
+        <SpreadLimit f={f} change={change} />
         <div className="ending">
           Time to end
           <Menu

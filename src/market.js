@@ -92,6 +92,16 @@ function array(input) {
     return [];
   }
 }
+// Gamma can report a tiny "spread" on a one-sided book. Require both
+// quotes. Complementary outcomes have the same gap in opposite order.
+function spreadCents({ bestBid, bestAsk }) {
+  const bid = Number(bestBid);
+  const ask = Number(bestAsk);
+  if (!(bid > 0 && ask >= bid && ask < 1)) return null;
+  // Remove floating point noise at inclusive limits such as 0.85 - 0.83.
+  return Number(((ask - bid) * 100).toFixed(8));
+}
+
 export function normalize(event, m) {
   const outcomes = array(m.outcomes);
   const index = Math.max(
@@ -139,7 +149,7 @@ export function normalize(event, m) {
       m.oneDayPriceChange == null
         ? null
         : Number(m.oneDayPriceChange) * 100 * (index === 0 ? 1 : -1),
-    liquidity: Number(m.liquidityNum ?? m.liquidity) || 0,
+    spreadCents: spreadCents(m),
     volume: Number(m.volume24hr) || 0,
     end: Date.parse(m.endDate || event.endDate) || null,
     image: m.icon || m.image || event.icon || event.image,
@@ -171,8 +181,7 @@ export const unfiltered = {
   query: "",
   min: 0,
   max: 100,
-  low: "",
-  high: "",
+  maxSpread: "",
   from: "",
   to: "",
   vol: "",
@@ -183,6 +192,7 @@ export const defaults = {
   hiddenThemes: ["Sports", "Crypto", "Tweets", "Weather"],
   min: 80,
   max: 95,
+  maxSpread: 2,
   to: 30,
 };
 
@@ -211,7 +221,8 @@ export function sameFilters(a, b) {
 
 export const sorts = {
   "24h volume": (a, b) => b.volume - a.volume,
-  Liquidity: (a, b) => b.liquidity - a.liquidity,
+  "Tightest spread": (a, b) =>
+    (a.spreadCents ?? Infinity) - (b.spreadCents ?? Infinity),
   "Ending soon": (a, b) => (a.end || Infinity) - (b.end || Infinity),
   "Highest probability": (a, b) => b.probability - a.probability,
   "Lowest probability": (a, b) => a.probability - b.probability,
@@ -269,8 +280,9 @@ export function selectMarkets(items, f, sort, now = Date.now()) {
       if (muted.some((term) => text.includes(" " + term + " "))) continue;
     }
     if (
-      m.liquidity < Number(f.low) ||
-      (f.high && m.liquidity > Number(f.high)) ||
+      (f.maxSpread !== "" &&
+        f.maxSpread != null &&
+        (m.spreadCents == null || m.spreadCents > f.maxSpread)) ||
       m.volume < Number(f.vol)
     )
       continue;

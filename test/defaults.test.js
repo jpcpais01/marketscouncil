@@ -10,17 +10,20 @@ import {
 } from "../src/market.js";
 
 test("the starting filters accept either side at 80–95% within 30 days, regardless of liquidity", () => {
+  assert.equal(defaults.maxSpread, 2);
   const now = Date.UTC(2026, 11, 14);
   const market = (probability, days, liquidity, category = "World") => ({
     outcome: "Yes",
     probability,
     category,
     liquidity,
+    spreadCents: 2,
     end: now + days * day,
   });
   const items = [
     market(80, 30, 0),
     market(5, 1, 200000000),
+    { ...market(85, 5, 9000000), spreadCents: 2.1 },
     market(79, 10, 5000),
     market(4, 5, 6000),
     market(90, 30.001, 8000),

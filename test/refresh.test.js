@@ -13,7 +13,7 @@ const rows = Array.from({ length: 165 }, (_, i) => ({
   eventKey: String(i % 5),
   title: "Test",
   volume: 100,
-  liquidity: 0,
+  spreadCents: 1,
 }));
 const filter = { ...unfiltered, min: 80, max: 95 };
 const select = (items) => selectMarkets(items, filter, "24h volume");
@@ -71,6 +71,8 @@ test("a failed batch cannot produce a partial update", async () => {
 test("Android and web request both protocols and include tags and confirmed closures", async (t) => {
   const item = {
     id: 1,
+    bestBid: 0.09,
+    bestAsk: 0.11,
     slug: "event",
     question: "Question?",
     outcomes: ["Yes", "No"],
@@ -100,6 +102,7 @@ test("Android and web request both protocols and include tags and confirmed clos
   const data = await readMarkets(q, undefined, "/data/");
   assert.deepEqual(data.unavailable, ["2", "3"]);
   assert.equal(data.items[0].category, "Politics");
+  assert.equal(data.items[0].spreadCents, 2);
   const res = {
     setHeader(key, value) {
       this[key] = value;

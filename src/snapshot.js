@@ -36,7 +36,7 @@ export function saveSnapshot(items, updated, scope) {
   return transaction("readwrite", (scan, changes) => {
     changes.clear();
     scan.clear();
-    scan.put({ updated, scope }, 0);
+    scan.put({ updated, scope, hasSpreads: true }, 0);
     // Keep individual records below browser object size limits.
     for (let i = 0; i < items.length; i += 1000)
       scan.put(items.slice(i, i + 1000), i + 1);
@@ -82,7 +82,6 @@ export async function readSnapshot() {
     });
     const data = await response?.json();
     if (Array.isArray(data?.items) && data.scope && data.updated) {
-      saveSnapshot(data.items, data.updated, data.scope).catch(() => {});
       return data;
     }
   } catch {

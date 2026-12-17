@@ -13,7 +13,8 @@ const raw = {
   outcomePrices: '["0.65","0.35"]',
   clobTokenIds: '["999","998"]',
   volume24hr: 18000,
-  liquidityNum: 12000,
+  bestBid: 0.64,
+  bestAsk: 0.65,
   endDate: "2027-01-03T00:00:00Z",
 };
 const event = {
@@ -54,13 +55,12 @@ test("skips inactive and malformed data instead of reporting fake prices", () =>
   }
 });
 test("combines inclusive ranges, theme, words, movement, volume and sorting", () => {
-  const second = { ...m, probability: 70, liquidity: 12001, volume: 18001 };
+  const second = { ...m, probability: 70, spreadCents: 2, volume: 18001 };
   const filter = {
     ...unfiltered,
     min: 65,
     max: 70,
-    low: "12000",
-    high: "12001",
+    maxSpread: 2,
     from: 1,
     to: 2,
     hiddenThemes: ["Politics"],
@@ -76,9 +76,9 @@ test("combines inclusive ranges, theme, words, movement, volume and sorting", ()
       m.end - 2 * day,
     );
   assert.deepEqual(select({}), [second, m]);
-  for (const field of [{ max: 65 }, { high: 12000 }])
+  for (const field of [{ max: 65 }, { maxSpread: 1 }])
     assert.deepEqual(select(field), [m]);
-  for (const field of [{ min: 70 }, { low: 12001 }, { vol: 18001 }])
+  for (const field of [{ min: 70 }, { vol: 18001 }])
     assert.deepEqual(select(field), [second]);
   for (const field of [
     { from: 3 },
@@ -234,4 +234,73 @@ test("named outcomes, ties, legacy stars and flipped sample charts", () => {
   assert.equal(old.delta, null);
   assert.equal(old.token, undefined);
   assert.deepEqual(old.chart, [80, 85]);
+});
+
+test("max spread uses both book quotes in cents and includes the exact limit on either outcome", () => {
+  const market = (id, yes, bid, ask) =>
+    normalize(event, {
+      ...raw,
+      id,
+      outcomePrices: [yes, 1 - yes],
+      bestBid: bid,
+      bestAsk: ask,
+      spread: 0.001,
+    });
+  const items = [
+    market(1, 0.84, "0.83", "0.85"),
+    market(2, 0.15, 0.14, 0.16),
+    market(3, 0.84, 0.83, 0.851),
+    market(4, 0.15, 0.149, 0.15),
+    market(5, 0.85, 0.85, 0.85),
+  ];
+  assert.deepEqual(
+    items.map((m) => m.spreadCents),
+    [2, 2, 2.1, 0.1, 0],
+  );
+  const select = (maxSpread) =>
+    selectMarkets(
+      items,
+      {
+        ...unfiltered,
+        min: 80,
+        max: 95,
+        maxSpread,
+      },
+      "Tightest spread",
+    );
+  assert.deepEqual(
+    select(2).map((m) => [m.id, m.outcome]),
+    [
+      ["5", "Yes"],
+      ["4", "No"],
+      ["1", "Yes"],
+      ["2", "No"],
+    ],
+  );
+  assert.equal(select(0).length, 1);
+  assert.equal(select(0.1).length, 2);
+  assert.equal(select("").length, items.length);
+});
+
+test("one-sided and invalid books never qualify for a capped spread", () => {
+  for (const [bestBid, bestAsk] of [
+    [undefined, 0.001],
+    [0.999, undefined],
+    [0, 0.01],
+    [0.99, 1],
+    [0.9, 0.89],
+    ["invalid", 0.85],
+    [null, null],
+  ]) {
+    const row = normalize(event, { ...raw, spread: 0.001, bestBid, bestAsk });
+    assert.equal(row.spreadCents, null);
+    assert.deepEqual(
+      selectMarkets([row], { ...unfiltered, maxSpread: 2 }, "24h volume"),
+      [],
+    );
+    assert.deepEqual(selectMarkets([row, m], unfiltered, "Tightest spread"), [
+      m,
+      row,
+    ]);
+  }
 });

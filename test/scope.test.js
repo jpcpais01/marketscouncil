@@ -30,19 +30,18 @@ test("default request covers the next 30 days without adding an arbitrary liquid
 test("narrow filters reuse a completed range but wider filters require new results", () => {
   const full = catalogScope(unfiltered);
   assert.ok(coversScope(full, scope()));
-  assert.ok(coversScope(scope(), scope({ to: 7, low: 5000, high: 10000 })));
+  assert.ok(coversScope(scope(), scope({ to: 7, maxSpread: 0.5 })));
   assert.ok(
     coversScope(scope(), scope({ max: 99, side: "No", hiddenThemes: [] })),
   );
   assert.ok(!coversScope(scope(), scope({ to: 90 })));
   assert.ok(!coversScope(scope(), full));
-  assert.ok(!coversScope(scope({ low: 500 }), scope()));
-  assert.ok(!coversScope(scope({ high: 500 }), scope()));
+  assert.ok(coversScope(scope({ maxSpread: 0.5 }), scope({ maxSpread: "" })));
   assert.ok(!coversScope(scope({ from: 2 }), scope({ from: 1 })));
   assert.ok(!coversScope(scope({ to: "", from: "0" }), full));
 });
 
-test("both Vercel and the APK pass the same date and liquidity bounds on every cursor", async (t) => {
+test("both Vercel and the APK pass the same date bounds without old liquidity filters on every cursor", async (t) => {
   const urls = [];
   t.mock.method(globalThis, "fetch", async (url) => {
     urls.push(new URL(url, "https://appassets.androidplatform.net"));
@@ -71,18 +70,13 @@ test("both Vercel and the APK pass the same date and liquidity bounds on every c
   const second = urls.find((u) => u.searchParams.has("after_cursor"));
   assert.equal(urls.length, 19);
   for (const url of urls) {
-    assert.equal(url.searchParams.get("liquidity_num_min"), "2500");
-    assert.equal(url.searchParams.get("liquidity_num_max"), "10000");
+    assert.equal(url.searchParams.has("liquidity_num_min"), false);
+    assert.equal(url.searchParams.has("liquidity_num_max"), false);
   }
   assert.equal(first.pathname, "/data/markets/keyset");
   assert.equal(second.host, "gamma-api.polymarket.com");
   assert.equal(second.searchParams.get("after_cursor"), "test token");
-  for (const key of [
-    "end_date_min",
-    "end_date_max",
-    "liquidity_num_min",
-    "liquidity_num_max",
-  ]) {
+  for (const key of ["end_date_min", "end_date_max"]) {
     assert.ok(first.searchParams.has(key));
     assert.equal(first.searchParams.get(key), second.searchParams.get(key));
   }
