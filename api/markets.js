@@ -10,7 +10,9 @@ export default async function markets(req, res) {
     }
     res.setHeader(
       "Cache-Control",
-      "public, s-maxage=45, stale-while-revalidate=90",
+      query.has("ids") || query.has("catalog")
+        ? "no-store"
+        : "public, s-maxage=45, stale-while-revalidate=90",
     );
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify(data));

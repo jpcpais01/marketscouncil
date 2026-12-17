@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { catalogQuery, catalogScope, coversScope } from "../src/scope.js";
+import {
+  catalogQuery,
+  catalogScope,
+  coversScope,
+  scanWindows,
+} from "../src/scope.js";
 import { day, defaults, unfiltered } from "../src/market.js";
 import { downloadCatalog } from "../src/discovery.js";
 import { readMarkets } from "../src/feed.js";
@@ -62,8 +67,13 @@ test("both Vercel and the APK pass the same date and liquidity bounds on every c
     },
   });
   assert.equal(result.size, 0);
-  assert.equal(urls.length, 2);
-  const [first, second] = urls;
+  const first = urls[0];
+  const second = urls.find((u) => u.searchParams.has("after_cursor"));
+  assert.equal(urls.length, 19);
+  for (const url of urls) {
+    assert.equal(url.searchParams.get("liquidity_num_min"), "2500");
+    assert.equal(url.searchParams.get("liquidity_num_max"), "10000");
+  }
   assert.equal(first.pathname, "/data/markets/keyset");
   assert.equal(second.host, "gamma-api.polymarket.com");
   assert.equal(second.searchParams.get("after_cursor"), "test token");
@@ -76,8 +86,6 @@ test("both Vercel and the APK pass the same date and liquidity bounds on every c
     assert.ok(first.searchParams.has(key));
     assert.equal(first.searchParams.get(key), second.searchParams.get(key));
   }
-  assert.equal(first.searchParams.get("liquidity_num_min"), "2500");
-  assert.equal(first.searchParams.get("liquidity_num_max"), "10000");
 });
 
 test("a superseded download cannot publish results or follow another cursor", async () => {
@@ -112,4 +120,61 @@ test("malformed remote bounds are refused before calling Gamma", async (t) => {
     assert.equal(res.statusCode, 400);
   }
   assert.equal(mock.mock.callCount(), 0);
+});
+
+test("parallel scan covers every instant, including boundaries, without limiting pages", async () => {
+  const now = Date.UTC(2026, 11, 14);
+  const query = catalogQuery(scope(), now);
+  const parts = scanWindows(query);
+  assert.equal(parts[0].get("end_date_min"), query.get("end_date_min"));
+  assert.equal(parts.at(-1).get("end_date_max"), query.get("end_date_max"));
+  for (let i = 1; i < parts.length; i++) {
+    assert.equal(
+      parts[i - 1].get("end_date_max"),
+      parts[i].get("end_date_min"),
+    );
+  }
+  assert.equal(scanWindows(catalogQuery(catalogScope(unfiltered))).length, 1);
+  let running = 0,
+    peak = 0;
+  const results = await downloadCatalog(() => {}, {
+    scope: scope(),
+    now,
+    fetchPage: async (q) => {
+      const params = new URLSearchParams(q);
+      peak = Math.max(peak, ++running);
+      await new Promise((resolve) => setImmediate(resolve));
+      running--;
+      if (!params.has("cursor")) return { items: [], next: "shared-token" };
+      return {
+        items: [
+          { id: params.get("end_date_min") },
+          { id: params.get("end_date_max") },
+        ],
+        next: null,
+      };
+    },
+  });
+  assert.equal(results.size, parts.length + 1);
+  assert.ok(peak > 1 && peak <= 6);
+});
+
+test("a single failed date window rejects the scan and stops other workers", async () => {
+  const signals = [];
+  await assert.rejects(
+    downloadCatalog(() => {}, {
+      scope: scope(),
+      delay: async () => {},
+      fetchPage: async (q, signal) => {
+        signals.push(signal);
+        if (signals.length === 1 || signals.length > 6) throw Error("failed");
+        await new Promise((resolve) =>
+          signal.addEventListener("abort", resolve),
+        );
+        return { items: [], next: null };
+      },
+    }),
+    /failed/,
+  );
+  assert.ok(signals.every((signal) => signal.aborted));
 });

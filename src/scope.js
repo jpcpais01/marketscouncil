@@ -45,3 +45,23 @@ export function catalogQuery(scope, now = Date.now()) {
   if (scope.high != null) params.set("liquidity_num_max", String(scope.high));
   return params;
 }
+
+// A cursor can only advance one page at a time. Split a bounded window
+// into independent walks, with shorter intervals near today where hourly
+// markets cluster. Share the endpoints and deduplicate by market ID.
+// An unrestricted search stays intact to include markets with no end date.
+export function scanWindows(query) {
+  const start = Date.parse(query.get("end_date_min"));
+  const end = Date.parse(query.get("end_date_max"));
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return [query];
+  const count = Math.min(18, Math.ceil((end - start) / 3600000));
+  if (count < 2) return [query];
+  const boundary = (i) =>
+    new Date(start + Math.floor((end - start) * (i / count) ** 2));
+  return Array.from({ length: count }, (_, i) => {
+    const part = new URLSearchParams(query);
+    part.set("end_date_min", boundary(i).toISOString());
+    part.set("end_date_max", boundary(i + 1).toISOString());
+    return part;
+  });
+}

@@ -511,3 +511,129 @@
   padding-inline: 16px;
   color: var(--accent);
 }
+
+.brand,
+.scan-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.brand > img {
+  width: 38px;
+}
+.scan-age {
+  display: block;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.scan-actions {
+  gap: 6px;
+}
+.scan-actions button {
+  min-height: 40px;
+  padding: 0 15px;
+  gap: 7px;
+  border-radius: 24px;
+  background: #ffffff07;
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.scan-actions .refresh-matches {
+  color: #e2e3ff;
+  background: linear-gradient(140deg, #abacff30, #b0bfff12);
+  box-shadow:
+    inset 0 0 0 1px #b8baff36,
+    inset 0 1px 2px #ffffff18;
+}
+.scan-actions button:disabled {
+  cursor: default;
+  opacity: 0.58;
+}
+.scan-actions button:hover:enabled {
+  background-color: #b6baff24;
+  color: white;
+}
+.scan-actions svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 1000px) {
+  .scan-actions button {
+    padding: 0 10px;
+    font-size: 12px;
+    gap: 5px;
+  }
+}
+@media (max-width: 750px) {
+  .brand {
+    gap: 5px;
+  }
+  .brand > img {
+    width: 30px;
+  }
+  .brand .logo {
+    font-size: 17px;
+  }
+  .scan-age {
+    font-size: 10px;
+  }
+  .scan-actions {
+    gap: 4px;
+  }
+  .scan-actions button {
+    padding: 0 10px;
+    min-height: 38px;
+  }
+  .scan-actions svg.lucide {
+    width: 14px;
+    height: 14px;
+  }
+}
+@media (max-width: 410px) {
+  .scan-actions button {
+    padding: 0 9px;
+    font-size: 11px;
+  }
+  .scan-actions button:last-child svg {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  .brand > img {
+    display: none;
+  }
+  .scan-actions button {
+    padding: 0 7px;
+  }
+}
+@media (max-width: 345px) {
+  .scan-actions button svg {
+    display: none;
+  }
+}
+.scan-note {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 14px 0 0;
+  text-align: left;
+}
+@media (max-width: 430px) {
+  header .wrap {
+    flex-wrap: nowrap;
+  }
+  .brand {
+    flex-shrink: 0;
+  }
+  .scan-actions button {
+    min-height: 40px;
+  }
+}
+@media (max-width: 393px) {
+  .utilities:has(.install) .scan-actions button svg {
+    display: none;
+  }
+}

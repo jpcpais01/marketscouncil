@@ -15,19 +15,31 @@ export async function readMarkets(
     !Number.isInteger(page) ||
     page < 0 ||
     page > 99 ||
-    (ids && !/^\d{1,15}(,\d{1,15}){0,39}$/.test(ids))
+    (ids && !/^\d{1,15}(,\d{1,15}){0,99}$/.test(ids))
   ) {
     return null;
   }
-  const params = new URLSearchParams({
-    active: "true",
-    closed: "false",
-    limit: "100",
-    order: "volume24hr",
-    ascending: "false",
-    offset: String(page * 100),
-  });
-  if (ids) ids.split(",").forEach((id) => params.append("id", id));
+  const params = new URLSearchParams(
+    ids
+      ? {
+          limit: "100",
+          closed: "any",
+          include_tag: "true",
+        }
+      : {
+          active: "true",
+          closed: "false",
+          limit: "100",
+          order: "volume24hr",
+          ascending: "false",
+          offset: String(page * 100),
+        },
+  );
+  if (ids) {
+    params.append("version", "v1");
+    params.append("version", "v2");
+    ids.split(",").forEach((id) => params.append("id", id));
+  }
   const search = new URLSearchParams({
     q: q || "",
     events_status: "active",
@@ -42,7 +54,7 @@ export async function readMarkets(
       (q ? "public-search" : ids ? "markets" : "events") +
       "?" +
       (q ? search : params),
-    { signal },
+    { signal, cache: "no-store" },
   );
   if (!result.ok) throw Error();
   const dataPage = await result.json();
@@ -51,20 +63,38 @@ export async function readMarkets(
         (event) => !event.closed && event.active !== false,
       )
     : dataPage;
-  const data = ids
-    ? rows.map((m) => normalize(m.events?.[0] || {}, m))
-    : rows.flatMap((event) =>
-        (event.markets || []).map((m) => normalize(event, m)),
-      );
+  if (ids) {
+    // An omitted ID is ambiguous. Only remove a result when Gamma
+    // explicitly confirms that the market is no longer tradable.
+    const unavailable = [];
+    const items = [];
+    for (const m of rows) {
+      if (
+        m.closed ||
+        m.archived ||
+        m.active === false ||
+        m.acceptingOrders === false
+      )
+        unavailable.push(String(m.id));
+      else {
+        const item = normalize(m.events?.[0] || {}, m);
+        if (item) items.push(item);
+      }
+    }
+    return { items, unavailable };
+  }
+  const data = rows.flatMap((event) =>
+    (event.markets || []).map((m) => normalize(event, m)),
+  );
   const items = data.filter(Boolean);
-  if (!q && !ids && !page && !items.length) throw Error();
+  if (!q && !page && !items.length) throw Error();
   return {
     items,
     more:
       page < 99 &&
       (q
         ? Boolean(dataPage.pagination?.hasMore ?? rows.length === 50)
-        : !ids && rows.length === 100),
+        : rows.length === 100),
   };
 }
 
@@ -92,7 +122,7 @@ async function readCatalogPage(query, signal, base) {
     closed: "false",
     active: "true",
     include_tag: "true",
-    limit: query.get("size") === "100" ? "100" : "500",
+    limit: "100",
   });
   for (const key of ["end_date_min", "end_date_max"]) {
     if (!query.has(key)) continue;
@@ -113,12 +143,10 @@ async function readCatalogPage(query, signal, base) {
   params.append("version", "v1");
   params.append("version", "v2");
   if (cursor) params.set("after_cursor", cursor);
-  const fetchPage = () => fetch(base + "markets/keyset?" + params, { signal });
-  let response = await fetchPage();
-  if (!cursor && [400, 422].includes(response.status)) {
-    params.set("limit", "100");
-    response = await fetchPage();
-  }
+  const response = await fetch(base + "markets/keyset?" + params, {
+    signal,
+    cache: "no-store",
+  });
   if (!response.ok) throw Error("Market page unavailable");
   const { markets, next_cursor: next } = await response.json();
   if (!Array.isArray(markets) || (next != null && typeof next !== "string"))
@@ -129,5 +157,5 @@ async function readCatalogPage(query, signal, base) {
     const item = normalize(market.events?.[0] || {}, market);
     if (item) items.push(item);
   }
-  return { items, next: next || null, size: params.get("limit") };
+  return { items, next: next || null };
 }

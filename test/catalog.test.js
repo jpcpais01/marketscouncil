@@ -121,7 +121,7 @@ test("Gamma keyset cursor and metadata survive Android and Vercel normalization"
   assert.ok(!url.searchParams.has("offset"));
 });
 
-test("smaller page limit sticks on subsequent requests when a large request is refused", async (t) => {
+test("the documented 100-market limit is used for retries and later cursors", async (t) => {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url) => {
     const params = new URL(url).searchParams;
@@ -145,5 +145,5 @@ test("smaller page limit sticks on subsequent requests when a large request is r
     delay: noWait,
   });
   assert.equal(result.size, 2);
-  assert.deepEqual(calls, ["500", "100", "100"]);
+  assert.deepEqual(calls, ["100", "100", "100"]);
 });

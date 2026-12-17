@@ -12,7 +12,14 @@ import {
 import { icons } from "./Artwork";
 import { Sheet } from "./pwa";
 import { catalogScope, coversScope } from "./scope.js";
-import { themes, sorts, selectMarkets, phrases } from "./market";
+import {
+  themes,
+  sorts,
+  selectMarkets,
+  phrases,
+  sameFilters,
+  unfiltered,
+} from "./market";
 
 export function money(value) {
   return (
@@ -452,6 +459,7 @@ export function FilterSheet({
   const custom =
     draft.from !== "" || !Object.values(endings).includes(draft.to);
   const invalid = invalidRange(draft);
+  const atDefaults = sameFilters({ ...draft, query: "" }, defaults);
   const count =
     scope && !coversScope(scope, catalogScope(draft))
       ? null
@@ -504,12 +512,19 @@ export function FilterSheet({
         {invalid && <p role="alert">Maximum must be at least the minimum.</p>}
       </div>
       <div className="sheet-actions">
-        <button onClick={() => set({ ...defaults, query: filters.query })}>
-          Reset
+        <button
+          onClick={() =>
+            set({
+              ...(atDefaults ? unfiltered : defaults),
+              query: filters.query,
+            })
+          }
+        >
+          {atDefaults ? "Clear" : "Reset"}
         </button>
         <button className="apply" form="mobile-advanced" disabled={invalid}>
           {count == null
-            ? "Load matching markets"
+            ? "Scan new range"
             : "Show " +
               count.toLocaleString() +
               (count === 1 ? " market" : " markets")}

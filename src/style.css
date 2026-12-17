@@ -154,7 +154,6 @@ nav,
 .logo,
 .toolbar,
 .views,
-.status,
 .search,
 .controls,
 .cardTop,
@@ -214,25 +213,6 @@ nav small {
 .utilities {
   margin-left: auto;
   gap: 10px;
-}
-.status {
-  gap: 9px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 550;
-  margin-right: 9px;
-}
-.status:before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #eda42f;
-  box-shadow: 0 0 0 4px #f4a61e22;
-}
-.status.live:before {
-  background: #08b785;
-  box-shadow: 0 0 0 4px #08b78522;
 }
 .icon {
   justify-content: center;
@@ -1175,11 +1155,6 @@ h2 {
     width: 32px;
     height: 32px;
   }
-  .status {
-    font-size: 11px;
-    gap: 7px;
-    margin-right: 4px;
-  }
   footer {
     gap: 6px;
     font-size: 11px;
@@ -1390,9 +1365,6 @@ h2 {
   }
 }
 @media (max-width: 355px) {
-  .status {
-    font-size: 10px;
-  }
   .utilities {
     gap: 3px;
   }

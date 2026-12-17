@@ -242,9 +242,6 @@ html:has(dialog[open]) {
     width: 19px;
     height: 19px;
   }
-  .utilities .status {
-    margin-right: 8px;
-  }
   .app::before {
     top: 0;
     --lens: ellipse 105% 430px at max(110%, 405px) 505px;
@@ -409,10 +406,6 @@ html:has(dialog[open]) {
   }
   .logo img {
     width: 25px;
-  }
-  .utilities .status {
-    font-size: 10px;
-    margin-right: 2px;
   }
   .utilities .icon {
     width: 34px;

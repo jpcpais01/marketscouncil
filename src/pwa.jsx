@@ -11,33 +11,6 @@ if (
     .catch((error) => console.warn("Offline support unavailable", error));
 }
 
-// Keep only a completed catalog. Never return saved odds as a live API response.
-const snapshotCache = "marketlens-catalog-v3";
-const snapshotKey = "/api/markets?catalog=complete";
-export async function saveSnapshot(items, updated, scope) {
-  try {
-    const cache = await caches.open(snapshotCache);
-    await cache.put(
-      snapshotKey,
-      new Response(JSON.stringify({ items, updated, scope })),
-    );
-  } catch {
-    /* Browsing can continue without persistent storage. */
-  }
-}
-export async function readSnapshot() {
-  try {
-    const response = await caches.match(snapshotKey, {
-      cacheName: snapshotCache,
-    });
-    const data = await response?.json();
-    if (Array.isArray(data?.items) && data.scope && data.updated)
-      return data;
-  } catch {
-    /* No usable snapshot. */
-  }
-}
-
 export function usePhone() {
   const [phone, setPhone] = useState(
     () => matchMedia("(max-width: 750px)").matches,

@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Star,
   RefreshCw,
+  ScanLine,
   Search,
   X,
   Grid2X2,
@@ -34,8 +35,14 @@ import "./style.css";
 import "./mobile.css";
 import "./browse.css";
 import { catalogScope, coversScope } from "./scope.js";
-import { downloadCatalog, historyFor } from "./discovery";
-import { Install, usePhone, saveSnapshot, readSnapshot } from "./pwa";
+import { downloadCatalog, refreshMatches, historyFor } from "./discovery";
+import { Install, usePhone } from "./pwa";
+import {
+  saveSnapshot,
+  readSnapshot,
+  applyChanges,
+  saveChanges,
+} from "./snapshot.js";
 import { samples } from "./sample";
 import {
   presetForDevice,
@@ -375,7 +382,13 @@ function Card({ market: m, star, toggle, now, updated, notify }) {
   );
 }
 const batchSize = 18;
-const refreshInterval = 10 * 60 * 1000;
+function scanAge(updated, now) {
+  const minutes = Math.max(0, Math.floor((now - updated) / 60000));
+  if (!minutes) return "Scanned just now";
+  if (minutes < 60) return "Scanned " + minutes + "m ago";
+  if (minutes < 1440) return "Scanned " + Math.floor(minutes / 60) + "h ago";
+  return "Scanned " + Math.floor(minutes / 1440) + "d ago";
+}
 
 function CatalogScreen({ progress, failed, retry, demo, scope, reset }) {
   return (
@@ -398,18 +411,22 @@ function CatalogScreen({ progress, failed, retry, demo, scope, reset }) {
           <>
             <div className="startup-track" aria-hidden="true" />
             <div role="status" aria-live="polite">
-              {progress.retrying
-                ? "Reconnecting…"
-                : scope.to && !scope.from
-                  ? "Loading the next " +
-                    scope.to +
-                    (scope.to === 1 ? " day…" : " days…")
-                  : "Loading active markets…"}
+              {progress.opening
+                ? "Opening markets…"
+                : progress.retrying
+                  ? "Reconnecting…"
+                  : scope.to && !scope.from
+                    ? "Scanning the next " +
+                      scope.to +
+                      (scope.to === 1 ? " day…" : " days…")
+                    : "Scanning active markets…"}
             </div>
             <small>
-              {progress.count
-                ? progress.count.toLocaleString() + " loaded"
-                : "Connecting to Polymarket"}
+              {progress.opening
+                ? "Checking saved scan"
+                : progress.count
+                  ? progress.count.toLocaleString() + " checked"
+                  : "Connecting to Polymarket"}
             </small>
           </>
         )}
@@ -452,12 +469,14 @@ function App() {
   const sentinel = useRef(null);
   const inFlight = useRef(null);
   const [rangeFailed, setRangeFailed] = useState(false);
-  const [progress, setProgress] = useState({ count: 0 });
+  const [progress, setProgress] = useState({ count: 0, opening: true });
   const [feed, setFeed] = useState({
     items: [],
     mode: "loading",
   });
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(null);
+  const [issue, setIssue] = useState("");
+  const previous = useRef(null);
   const [now, setNow] = useState(Date.now);
   const [toast, setToast] = useState("");
   const timer = useRef();
@@ -474,6 +493,11 @@ function App() {
     () => Object.values(stars).filter((m) => sample || !m.art),
     [stars, sample],
   );
+  const hasSavedOutside = useMemo(() => {
+    if (!starred || !saved.length) return false;
+    const ids = new Set(feed.items.map((m) => m.id));
+    return saved.some((m) => !ids.has(m.id));
+  }, [feed.items, saved, starred]);
   const items = starred ? saved : feed.items;
   const deferredFilters = useDeferredValue(f);
   const appliedFilters = coversScope(feed.scope, catalogScope(deferredFilters))
@@ -487,6 +511,9 @@ function App() {
   const hasFilters = !sameFilters({ ...f, query: "" }, unfiltered);
   const atDefaults = sameFilters(f, defaults);
   const action = atDefaults ? "Clear filters" : "Reset filters";
+  useEffect(() => {
+    if (coversScope(feed.scope, scope)) previous.current = f;
+  }, [feed.scope, scope, f]);
   const change = (fields) => {
     const { query, ...rest } = fields;
     if (query !== undefined) setQuery(query);
@@ -503,33 +530,91 @@ function App() {
     });
     notify(stars[m.id] ? "Removed from starred" : "Added to starred");
   }
-  async function load(silent = false) {
-    if (inFlight.current) return;
+  function begin(action) {
     const controller = new AbortController();
+    inFlight.current = { controller, scope, action };
+    setIssue("");
+    setBusy(action);
+    return controller;
+  }
+  function finish(controller) {
+    if (inFlight.current?.controller === controller) {
+      inFlight.current = null;
+      setBusy(null);
+    }
+  }
+  function updateStars(updates) {
+    setStars((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).map(([id, m]) => [id, updates.get(id) ?? m]),
+      ),
+    );
+  }
+  async function refreshResults() {
+    if (inFlight.current || !shown.length || sample || needsRange) return;
+    const controller = begin("refresh");
     const { signal } = controller;
-    inFlight.current = controller;
+    try {
+      const updates = await refreshMatches(shown, { signal });
+      if (signal.aborted) return;
+      const refreshed = Date.now();
+      for (const m of updates.values()) {
+        chartCache.delete(m?.token);
+        chartCache.delete(m?.other?.token);
+      }
+      setNow(refreshed);
+      setFeed((old) => ({
+        ...old,
+        items: applyChanges(old.items, updates),
+        refreshed,
+      }));
+      updateStars(updates);
+      saveChanges(updates, feed.updated).catch(() =>
+        notify("Couldn’t save updated prices on this device"),
+      );
+      const missing = shown.length - updates.size;
+      if (missing)
+        setIssue(
+          missing.toLocaleString() + " unconfirmed · Keeping last known prices",
+        );
+      else
+        notify(
+          "Refreshed " +
+            updates.size.toLocaleString() +
+            (updates.size === 1 ? " market" : " markets"),
+        );
+    } catch {
+      if (!signal.aborted) setIssue("Refresh failed · Previous prices kept");
+    } finally {
+      finish(controller);
+    }
+  }
+  async function scan() {
+    if (inFlight.current) return;
+    const controller = begin("scan");
+    const { signal } = controller;
     setRangeFailed(false);
     const starting = loading || feed.mode === "error";
-    setBusy(true);
-    setProgress({ count: 0 });
-    if (starting) {
-      setFeed({ items: [], mode: "loading" });
-    }
-    const savedFeed = starting ? await readSnapshot() : null;
-    if (signal.aborted) return;
-    const snapshot =
-      savedFeed && coversScope(savedFeed.scope, scope) ? savedFeed : null;
+    setProgress({ count: 0, opening: starting });
+    if (starting) setFeed({ items: [], mode: "loading" });
     try {
-      if (
-        snapshot &&
-        (!navigator.onLine || Date.now() - snapshot.updated < 120000)
-      ) {
-        setFeed({ ...snapshot, mode: navigator.onLine ? "cached" : "stale" });
-        return;
+      if (starting) {
+        const savedFeed = await readSnapshot();
+        if (signal.aborted) return;
+        if (savedFeed && coversScope(savedFeed.scope, scope)) {
+          setNow(Date.now());
+          setFeed({ ...savedFeed, mode: "cached" });
+          return;
+        }
       }
+      setProgress({ count: 0 });
+      let lastPaint = 0;
       const byId = await downloadCatalog(
         (count, retrying) => {
-          if (!signal.aborted && needsRange) setProgress({ count, retrying });
+          if (signal.aborted || (!retrying && Date.now() - lastPaint < 300))
+            return;
+          lastPaint = Date.now();
+          setProgress({ count, retrying });
         },
         { scope, signal },
       );
@@ -538,53 +623,44 @@ function App() {
       const updated = Date.now();
       setNow(updated);
       setOffline(false);
+      chartCache.clear();
       setFeed({ items, mode: "live", updated, scope });
-      setStars((prev) =>
-        Object.fromEntries(
-          Object.entries(prev).map(([id, m]) => [id, byId.get(id) ?? m]),
-        ),
+      updateStars(byId);
+      saveSnapshot(items, updated, scope).catch(() =>
+        setIssue("Couldn’t save this scan on your device"),
       );
-      saveSnapshot(items, updated, scope);
-      if (!starting && !silent) notify("Markets refreshed");
+      if (!starting) notify("Full scan complete");
     } catch {
       if (signal.aborted) return;
       setOffline(!navigator.onLine);
-      if (starting) {
-        setFeed(
-          snapshot
-            ? { ...snapshot, mode: "stale" }
-            : { items: [], mode: "error" },
+      if (starting) setFeed({ items: [], mode: "error" });
+      else if (!sample && !coversScope(feed.scope, scope)) setRangeFailed(true);
+      else
+        setIssue(
+          sample ? "Live data unavailable" : "Scan failed · Previous scan kept",
         );
-      } else if (needsRange) {
-        setRangeFailed(true);
-      } else {
-        if (!sample) setFeed((old) => ({ ...old, mode: "stale" }));
-        if (!silent)
-          notify(
-            sample
-              ? "Live feed unavailable · showing samples"
-              : "Could not refresh markets · showing last update",
-          );
-      }
     } finally {
-      if (inFlight.current === controller) {
-        inFlight.current = null;
-        setBusy(false);
-      }
+      finish(controller);
     }
   }
   // A narrower selection is covered locally. Cancel obsolete cursor walks
   // and coalesce slider changes before requesting a wider range.
   useEffect(() => {
     if (inFlight.current) {
-      inFlight.current.abort();
+      // Changing tabs doesn't invalidate a scan of the same range.
+      if (
+        inFlight.current.scope === scope &&
+        (inFlight.current.action === "scan" || !needsRange)
+      )
+        return;
+      inFlight.current.controller.abort();
       inFlight.current = null;
-      setBusy(false);
+      setBusy(null);
     }
     setRangeFailed(false);
-    setProgress({ count: 0 });
+    setProgress({ count: 0, opening: loading });
     if (!needsRange) return;
-    const id = setTimeout(() => load(true), loading ? 0 : 300);
+    const id = setTimeout(scan, loading ? 0 : 300);
     return () => clearTimeout(id);
   }, [scope, starred, sample]);
   useEffect(() => {
@@ -605,7 +681,7 @@ function App() {
     }
     window.addEventListener("keydown", shortcuts);
     return () => {
-      inFlight.current?.abort();
+      inFlight.current?.controller.abort();
       clearInterval(clock);
       window.removeEventListener("keydown", shortcuts);
     };
@@ -627,46 +703,31 @@ function App() {
     return () => observer.disconnect();
   }, [limit, groups.length, starred, loading]);
 
-  const refresh = useRef();
-  refresh.current = (force = false) => {
-    if (
-      navigator.onLine &&
-      !document.hidden &&
-      !inFlight.current &&
-      (force || (feed.updated && Date.now() - feed.updated >= refreshInterval))
-    )
-      load(true);
-  };
   useEffect(() => {
-    const t = setInterval(() => refresh.current(), 60000);
-    function resume() {
-      refresh.current(offline || feed.mode === "stale");
-    }
     function network() {
       setOffline(!navigator.onLine);
-      if (navigator.onLine) refresh.current(true);
+      setNow(Date.now());
     }
-    document.addEventListener("visibilitychange", resume);
+    document.addEventListener("visibilitychange", network);
     window.addEventListener("online", network);
     window.addEventListener("offline", network);
     return () => {
-      clearInterval(t);
-      document.removeEventListener("visibilitychange", resume);
+      document.removeEventListener("visibilitychange", network);
       window.removeEventListener("online", network);
       window.removeEventListener("offline", network);
     };
-  }, [offline, feed.mode]);
-  const status = sample
-    ? "Sample data"
-    : offline
-      ? "Offline"
-      : busy
-        ? "Updating"
-        : feed.mode === "stale"
-          ? "Last saved"
-          : feed.mode === "cached"
-            ? "Recent data"
-            : "Live data";
+  }, []);
+  const scanning = busy === "scan";
+  const refreshing = busy === "refresh";
+  const status = offline
+    ? "Offline"
+    : scanning
+      ? progress.retrying
+        ? "Reconnecting…"
+        : "Scanning " + (progress.count ? progress.count.toLocaleString() : "…")
+      : sample
+        ? "Sample data"
+        : scanAge(feed.updated, now);
   function navigate(tab) {
     if (tab !== starred) setLimit(batchSize);
     setStarred(tab);
@@ -701,7 +762,7 @@ function App() {
                 setFeed({ items: [], mode: "loading" });
               }
         }
-        retry={() => load()}
+        retry={scan}
         demo={() => setFeed({ items: samples, mode: "sample" })}
       />
     );
@@ -727,34 +788,54 @@ function App() {
     <div className="app">
       <header>
         <div className="wrap">
-          <div className="logo">
+          <div className="brand">
             <img src="/lens.svg" alt="" />
-            Market<span>Lens</span>
+            <div>
+              <div className="logo">MarketLens</div>
+              <span
+                className="scan-age"
+                role="status"
+                title={
+                  feed.updated
+                    ? "Last full scan " +
+                      new Date(feed.updated).toLocaleString()
+                    : undefined
+                }
+              >
+                {status}
+              </span>
+            </div>
           </div>
           {!phone && navigation}
           <div className="utilities">
-            <span
-              className={"status " + (offline ? "offline" : feed.mode)}
-              title={
-                sample
-                  ? "Illustrative data only. Refresh to retry Polymarket."
-                  : feed.updated
-                    ? "Updated " + new Date(feed.updated).toLocaleTimeString()
-                    : status
-              }
-            >
-              {status}
-            </span>
             <Install />
-            <button
-              className="icon"
-              title="Refresh markets"
-              aria-label="Refresh markets"
-              disabled={busy}
-              onClick={() => load()}
-            >
-              <RefreshCw className={busy ? "spin" : ""} />
-            </button>
+            {!needsRange && (
+              <div className="scan-actions">
+                {!sample && (
+                  <button
+                    className="refresh-matches"
+                    disabled={
+                      !!busy || !shown.length || offline || f !== appliedFilters
+                    }
+                    title="Update all matching markets, including grouped and offscreen results"
+                    onClick={refreshResults}
+                  >
+                    <RefreshCw className={refreshing ? "spin" : ""} />
+                    {refreshing
+                      ? "Refreshing…"
+                      : "Refresh " + shown.length.toLocaleString()}
+                  </button>
+                )}
+                <button
+                  disabled={!!busy || offline}
+                  title="Check every market in your date and liquidity range for new matches"
+                  onClick={scan}
+                >
+                  <ScanLine className={scanning ? "spin" : ""} />
+                  {scanning ? "Scanning…" : "Full scan"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -792,9 +873,24 @@ function App() {
         </div>
         {!phone && <Filters f={f} change={change} items={items} />}
         {hasFilters && <ActiveFilters f={f} change={change} />}
-        {feed.updated && (offline || feed.mode === "stale") && (
+        {issue && (
+          <p className="snapshot" role="alert">
+            {issue}
+          </p>
+        )}
+        {feed.updated &&
+          !starred &&
+          !offline &&
+          !scanning &&
+          !needsRange &&
+          now - feed.updated > 3600000 && (
+            <p className="scan-note">
+              Use Full scan to find new matches since your last scan.
+            </p>
+          )}
+        {feed.updated && offline && (
           <p className="snapshot">
-            Saved prices · {new Date(feed.updated).toLocaleString()}
+            Last scan · {new Date(feed.updated).toLocaleString()}
           </p>
         )}
         <div className="toolbar">
@@ -813,16 +909,18 @@ function App() {
               {groups.length === 1 ? "card" : "cards"}
             </span>
           )}
-          <button
-            aria-label={action}
-            title={action}
-            className="reset"
-            onClick={() => change(atDefaults ? unfiltered : defaults)}
-          >
-            {atDefaults ? <X size={14} /> : <RotateCcw size={14} />}
-            {atDefaults ? "Clear" : "Reset"}
-            <span> filters</span>
-          </button>
+          {(!phone || !atDefaults) && (
+            <button
+              aria-label={action}
+              title={action}
+              className="reset"
+              onClick={() => change(atDefaults ? unfiltered : defaults)}
+            >
+              {atDefaults ? <X size={14} /> : <RotateCcw size={14} />}
+              {atDefaults ? "Clear" : "Reset"}
+              <span> filters</span>
+            </button>
+          )}
           <Sort
             sort={sort}
             setSort={(v) => {
@@ -847,45 +945,32 @@ function App() {
             </button>
           </div>
         </div>
-        {starred &&
-          saved.some((m) => !feed.items.find((i) => i.id === m.id)) && (
-            <p>
-              Markets outside the current feed show last saved prices and may be
-              closed.
-            </p>
-          )}
+        {hasSavedOutside && (
+          <p>
+            Markets outside the current feed show last saved prices and may be
+            closed.
+          </p>
+        )}
         {needsRange ? (
           <div className="empty glass" role="status">
             {rangeFailed ? (
               <>
                 Couldn’t load this range.
-                <button onClick={() => load(true)}>Retry</button>
+                <button onClick={scan}>Retry</button>
               </>
             ) : (
               <>
                 <div className="startup-track" aria-hidden="true" />
                 {progress.retrying
                   ? "Reconnecting…"
-                  : "Loading matching markets…"}
+                  : "Scanning a wider range…"}
                 {progress.count > 0 && (
-                  <span>{progress.count.toLocaleString()} loaded</span>
+                  <span>{progress.count.toLocaleString()} checked</span>
                 )}
               </>
             )}
-            <button
-              onClick={() =>
-                change({
-                  from:
-                    feed.scope.from === 0 && feed.scope.to == null
-                      ? "0"
-                      : feed.scope.from || "",
-                  to: feed.scope.to === 0 ? "0" : (feed.scope.to ?? ""),
-                  low: feed.scope.low || "",
-                  high: feed.scope.high === 0 ? "0" : (feed.scope.high ?? ""),
-                })
-              }
-            >
-              Use loaded range
+            <button onClick={() => change(previous.current ?? defaults)}>
+              Restore previous filters
             </button>
           </div>
         ) : shown.length === 0 ? (
@@ -925,7 +1010,7 @@ function App() {
                   stars={stars}
                   toggle={toggle}
                   now={now}
-                  updated={feed.updated}
+                  updated={feed.refreshed ?? feed.updated}
                   notify={notify}
                 />
               ) : (
@@ -935,7 +1020,7 @@ function App() {
                   star={!!stars[m.id]}
                   toggle={() => toggle(m)}
                   now={now}
-                  updated={feed.updated}
+                  updated={feed.refreshed ?? feed.updated}
                   notify={notify}
                 />
               );
@@ -948,11 +1033,10 @@ function App() {
         {!needsRange && (
           <p>
             {sample
-              ? "Sample data only · Links search Polymarket. Refresh to retry live data."
+              ? "Sample data only · Links search Polymarket. Use Full scan to retry."
               : starred
                 ? "Starred markets · Saved on this device"
-                : items.length.toLocaleString() +
-                  " markets loaded · End dates may differ from resolution."}
+                : "Full scan checks for new matches. End dates may differ from resolution."}
           </p>
         )}
       </main>
